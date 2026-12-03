@@ -6,7 +6,7 @@
  */
 import { css, html, type View } from 'lemonadejs';
 import { PALETTES, axisFontSpec, fillVar, fontPx, isStrokeMarker, markerStroke, outline, showLabels, type Model, type NormKind, type NormPoint, type NormSeries, type RenderCtx } from './model';
-import { DEFAULT_CHART_FONT, fixedScale, lerpColor, measureMaxWidth, niceExtent, niceScale, parseX, polyPath, smoothPath, stepPath, timeTicks } from './helpers';
+import { DEFAULT_CHART_FONT, fixedScale, lerpColor, measureMaxWidth, measureTextWidth, niceExtent, niceScale, parseX, polyPath, smoothPath, stepPath, timeTicks } from './helpers';
 import { fit } from './trend';
 
 const DEFAULT_LEFT_GUTTER = 44;
@@ -57,6 +57,176 @@ export const gutterVars = (
         }
     }
     return { vars, left, right };
+};
+
+interface CatLayout {
+    mode: 'flat' | 'wrap' | 'rotate';
+    angle: number;
+    step: number;
+    minHeight: number;
+    leftOverhang: number;
+    rightOverhang: number;
+}
+
+/** Check whether `text` wraps cleanly on whitespace into at most `maxLines`
+ *  lines that each fit within `maxLineW` px. Never splits a word mid-token. */
+const canWrapOnSpaces = (
+    text: string,
+    maxLineW: number,
+    maxLines: number,
+    font: string,
+    px: number,
+): boolean => {
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    if (words.length <= 1) return false;
+    let lines = 1;
+    let cur = '';
+    for (const w of words) {
+        if (measureTextWidth(w, font, px) > maxLineW) return false;
+        const next = cur ? cur + ' ' + w : w;
+        if (measureTextWidth(next, font, px) <= maxLineW) {
+            cur = next;
+        } else {
+            lines++;
+            if (lines > maxLines) return false;
+            cur = w;
+        }
+    }
+    return true;
+};
+
+/**
+ * Measure category labels against the plot's inner width (`colsW`) and choose
+ * the least-intrusive layout that keeps every shown label readable and
+ * distinct: flat single-line → 2-line word-wrap → angled (-35° / -45°) →
+ * angled + stepped. Falls back to the deterministic count-based rule when
+ * `colsW <= 0` (unmeasured jsdom).
+ */
+const layoutCategoryAxis = (
+    labels: string[],
+    colsW: number,
+    font: string,
+    px: number,
+    explicitAngle: number | null,
+): CatLayout => {
+    const n = labels.length;
+    if (!n) return { mode: 'flat', angle: 0, step: 1, minHeight: 0, leftOverhang: 0, rightOverhang: 0 };
+    const widths = labels.map((s) => measureTextWidth(s, font, px));
+    const maxW = Math.max(0, ...widths);
+    const lineH = Math.ceil(px * 1.25);
+
+    if (colsW <= 0) {
+        const step = Math.ceil(n / 18) || 1;
+        const angle = explicitAngle != null ? explicitAngle : (n > 8 ? 35 : 0);
+        const xK = px / 12.8;
+        const estW = Math.min(maxW + 6, 130 * xK);
+        const minHeight = angle !== 0 ? Math.ceil(estW * Math.sin((Math.abs(angle) * Math.PI) / 180)) + 12 : 0;
+        return { mode: angle !== 0 ? 'rotate' : 'flat', angle, step, minHeight, leftOverhang: 0, rightOverhang: 0 };
+    }
+
+    const slotW = colsW / n;
+    const rotated = (angle: number, step: number): CatLayout => {
+        const rad = (Math.abs(angle) * Math.PI) / 180;
+        const sinA = Math.sin(rad);
+        const cosA = Math.cos(rad);
+        let shownMaxW = 0;
+        let leftOverhang = 0;
+        let rightOverhang = 0;
+        for (let i = 0; i < n; i += step) {
+            const w = widths[i];
+            if (w > shownMaxW) shownMaxW = w;
+            const anchorX = (i + 0.5) * slotW;
+            if (angle > 0) {
+                leftOverhang = Math.max(leftOverhang, Math.ceil(w * cosA - anchorX) + 4);
+                rightOverhang = Math.max(rightOverhang, Math.ceil(anchorX + lineH * sinA - colsW) + 4);
+            } else {
+                leftOverhang = Math.max(leftOverhang, Math.ceil(lineH * sinA - anchorX) + 4);
+                rightOverhang = Math.max(rightOverhang, Math.ceil(anchorX + w * cosA - colsW) + 4);
+            }
+        }
+        const minHeight = Math.ceil(shownMaxW * sinA + lineH * cosA) + 8;
+        return { mode: 'rotate', angle, step, minHeight, leftOverhang, rightOverhang };
+    };
+
+    const fitWidth = slotW - 4;
+    if (explicitAngle != null && explicitAngle !== 0) {
+        const sinA = Math.sin((Math.abs(explicitAngle) * Math.PI) / 180);
+        const step = Math.max(1, Math.ceil((lineH + 4) / Math.max(1, slotW * sinA)));
+        return rotated(explicitAngle, step);
+    }
+
+    // Tier 1: flat single-line
+    if (maxW <= fitWidth) {
+        return { mode: 'flat', angle: 0, step: 1, minHeight: 0, leftOverhang: 0, rightOverhang: 0 };
+    }
+    // Tier 2: 2-line clean word-wrap on whitespace
+    if (fitWidth > 0 && labels.every((s, i) => widths[i] <= fitWidth || canWrapOnSpaces(s, fitWidth, 2, font, px))) {
+        return { mode: 'wrap', angle: 0, step: 1, minHeight: 0, leftOverhang: 0, rightOverhang: 0 };
+    }
+    // Explicit labelrotation: 0 forbids rotation → step flat labels instead
+    if (explicitAngle === 0) {
+        const step = Math.max(1, Math.ceil((maxW + 6) / Math.max(1, slotW)));
+        return { mode: 'flat', angle: 0, step, minHeight: 0, leftOverhang: 0, rightOverhang: 0 };
+    }
+    // Tier 3: angled labels (-35deg, else -45deg)
+    if (slotW * Math.sin((35 * Math.PI) / 180) >= lineH + 4) return rotated(35, 1);
+    if (slotW * Math.sin((45 * Math.PI) / 180) >= lineH + 4) return rotated(45, 1);
+    // Tier 4: angled + stepped when even 45deg labels would touch
+    const step = Math.max(2, Math.ceil((lineH + 4) / Math.max(1, slotW * Math.sin((45 * Math.PI) / 180))));
+    return rotated(45, step);
+};
+
+/** Render a measured category x-axis view and apply any rotated-label overhang
+ *  to `gutters` so no shown label crosses the chart bounds. */
+const buildCatAxis = (
+    m: Model,
+    ctx: RenderCtx,
+    labels: string[],
+    gutters: GutterLayout,
+    rightShown: boolean,
+): View => {
+    const box = ctx.metrics.value;
+    const rootSize = box ? box.fontSize : 16;
+    const rootFamily = box ? box.fontFamily : DEFAULT_CHART_FONT;
+    const xSpec = axisFontSpec(m.fonts, 'xlabels', rootSize, rootFamily);
+    const maxOverhang = box && box.plotW > 0 ? Math.floor(box.plotW * 0.4) : 0;
+    const compute = (): CatLayout => {
+        const colsW = box && box.plotW > 0 ? Math.max(0, box.plotW - gutters.left - gutters.right) : 0;
+        return layoutCategoryAxis(labels, colsW, xSpec.font, xSpec.px, m.labelrotation);
+    };
+    const applyOverhang = (l: CatLayout): boolean => {
+        let changed = false;
+        const left = maxOverhang > 0 ? Math.min(l.leftOverhang, maxOverhang) : l.leftOverhang;
+        if (left > gutters.left) {
+            gutters.left = left;
+            gutters.vars['--lm-chart-gutter'] = left + 'px';
+            changed = true;
+        }
+        const right = maxOverhang > 0 ? Math.min(l.rightOverhang, maxOverhang) : l.rightOverhang;
+        if (!rightShown && right > gutters.right) {
+            gutters.right = right;
+            gutters.vars['--lm-chart-pad-r'] = right + 'px';
+            if (gutters.vars['--lm-chart-gutter'] === 'var(--lm-chart-pad-r)') gutters.left = right;
+            changed = true;
+        }
+        return changed;
+    };
+    let lay = compute();
+    if (applyOverhang(lay)) {
+        lay = compute();
+        applyOverhang(lay);
+    }
+    const cats = labels.map((lbl, i) =>
+        html`<div class="lm-chart-cat"><span class="lm-chart-cat-label">${i % lay.step === 0 ? lbl : ''}</span></div>`);
+    const rotate = lay.mode === 'rotate';
+    const xaxisStyle = rotate
+        ? css({ '--lm-cat-angle': -lay.angle + 'deg', minHeight: lay.minHeight })
+        : false;
+    return html`<div class="lm-chart-xaxis"
+        data-rotate="${rotate ? 'true' : false}"
+        data-wrap="${lay.mode === 'wrap' ? 'true' : false}"
+        data-step="${lay.mode === 'flat' && lay.step > 1 ? 'true' : false}"
+        style="${xaxisStyle}">${cats}</div>`;
 };
 
 /** A value label pinned above one point, placed in % like the markers
@@ -618,25 +788,6 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
             : false;
     })();
 
-    // too many categories → show only every k-th label so they don't overflow
-    const labelStep = Math.ceil(n / 18) || 1;
-    const cats = Array.from({ length: n }, (_, i) =>
-        html`<div class="lm-chart-cat"><span class="lm-chart-cat-label">${
-            i % labelStep === 0 && m.categories[i] != null ? m.categories[i] : ''
-        }</span></div>`);
-    // x-label angle: explicit labelrotation, else auto-rotate when crowded
-    const angle = m.labelrotation != null ? m.labelrotation : (n > 8 ? 35 : 0);
-    const rotate = angle !== 0;
-    // reserve row height for the rotated labels (estimate from longest label)
-    const maxChars = Math.max(0, ...m.categories.map((c) => String(c).length));
-    // label sizes scale the layout estimates (defaults: 0.8em = 12.8px)
-    const xK = fontPx(m.fonts, 'xlabels', 12.8) / 12.8;
-    const estW = Math.min(maxChars * 7 * xK + 6, 130 * xK); // ~0.55em/char at the 0.8em label size
-    const xh = rotate ? Math.ceil(estW * Math.sin((Math.abs(angle) * Math.PI) / 180)) + 12 : 0;
-    const xaxisStyle = rotate
-        ? css({ '--lm-cat-angle': -angle + 'deg', minHeight: xh })
-        : false;
-
     // continuous x-axis: smart ticks placed by value, + vertical gridlines + labels
     const xfmtFn = ctx.xformat();
     const xTicks = continuousX
@@ -827,6 +978,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
 
     // ---- horizontal orientation: categories on the y-axis, values on x ----
     if (horizontal) {
+        const maxChars = Math.max(0, ...m.categories.map((c) => String(c).length));
         const yK = fontPx(m.fonts, 'ylabels', 12.8) / 12.8;
         const ycatsW = Math.min(150 * yK, Math.max(48, maxChars * 7.5 * yK + 14));
         const vticks = [...ticks].reverse(); // lo → hi, left to right
@@ -870,6 +1022,9 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
         m, ctx, leftLabels, leftLabels ? ticks.map(fmtTick) : [],
         !!(rightScale && rightGap), rightScale && rightGap ? rightScale.ticks.map(fmtTick) : [],
     );
+    const catLabels = Array.from({ length: n }, (_, i) => (m.categories[i] != null ? String(m.categories[i]) : ''));
+    const catAxisView = m.xlabels && !continuousX
+        ? buildCatAxis(m, ctx, catLabels, gutters, rightGap) : false;
     return html`<div class="lm-chart-plotblock" style="${Object.keys(gutters.vars).length ? css(gutters.vars) : false}">
         <div class="lm-chart-area">
             ${m.ytitle && !rightOnly ? html`<div class="lm-chart-ytitle"><span>${m.ytitle}</span></div>` : false}
@@ -899,8 +1054,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
                     ${zr ? html`<button type="button" class="lm-chart-zoomreset" title="Reset zoom" onclick="${() => { ctx.zoomRange.value = null; }}">⤢</button>` : false}
                     ${rightAxis}
                 </div>
-                ${!m.xlabels ? false : continuousX ? xTimeAxis : html`<div class="lm-chart-xaxis" data-rotate="${rotate ? 'true' : false}"
-                    style="${xaxisStyle}">${cats}</div>`}
+                ${!m.xlabels ? false : continuousX ? xTimeAxis : catAxisView}
                 ${navView}
             </div>
             ${m.y2title && (hasRight || rightOnly) ? html`<div class="lm-chart-ytitle lm-chart-y2title"><span>${m.y2title}</span></div>` : false}
@@ -980,6 +1134,7 @@ export const waterfallChart = (m: Model, ctx: RenderCtx): View => {
             width: ((0.52 / n) * 100).toFixed(2) + '%',
         })}"></div>`);
     const wfGutters = gutterVars(m, ctx, m.ylabels, m.ylabels ? sc.ticks.map((t) => ctx.fmt(t)) : []);
+    const wfCatAxis = m.xlabels ? buildCatAxis(m, ctx, shown.map((s) => s.name || ''), wfGutters, false) : false;
     return html`<div class="lm-chart-plotblock" style="${Object.keys(wfGutters.vars).length ? css(wfGutters.vars) : false}">
         <div class="lm-chart-area">
             ${m.ytitle ? html`<div class="lm-chart-ytitle"><span>${m.ytitle}</span></div>` : false}
@@ -992,8 +1147,7 @@ export const waterfallChart = (m: Model, ctx: RenderCtx): View => {
                     <div class="lm-chart-cols">${cols}</div>
                     <div class="lm-chart-refs">${links}</div>
                 </div>
-                ${m.xlabels ? html`<div class="lm-chart-xaxis">${shown.map((s) =>
-                    html`<div class="lm-chart-cat"><span class="lm-chart-cat-label">${s.name || ''}</span></div>`)}</div>` : false}
+                ${wfCatAxis}
             </div>
         </div>
         ${m.xtitle ? html`<div class="lm-chart-xtitle">${m.xtitle}</div>` : false}
@@ -1002,10 +1156,9 @@ export const waterfallChart = (m: Model, ctx: RenderCtx): View => {
 
 /* ----- shared cartesian frame (grid + per-category marks + x-axis) ----- */
 const cartesianFrame = (m: Model, ticksDesc: number[], n: number, colMark: (i: number) => View | false, ctx: RenderCtx, overlay?: View | false): View => {
-    const labelStep = Math.ceil(n / 18) || 1;
-    const cats = Array.from({ length: n }, (_, i) =>
-        html`<div class="lm-chart-cat"><span class="lm-chart-cat-label">${i % labelStep === 0 && m.categories[i] != null ? m.categories[i] : ''}</span></div>`);
     const fGutters = gutterVars(m, ctx, m.ylabels, m.ylabels ? ticksDesc.map((t) => ctx.fmt(t)) : []);
+    const fLabels = Array.from({ length: n }, (_, i) => (m.categories[i] != null ? String(m.categories[i]) : ''));
+    const fCatAxis = m.xlabels ? buildCatAxis(m, ctx, fLabels, fGutters, false) : false;
     return html`<div class="lm-chart-plotblock" style="${Object.keys(fGutters.vars).length ? css(fGutters.vars) : false}">
         <div class="lm-chart-area">
             ${m.ytitle ? html`<div class="lm-chart-ytitle"><span>${m.ytitle}</span></div>` : false}
@@ -1018,7 +1171,7 @@ const cartesianFrame = (m: Model, ticksDesc: number[], n: number, colMark: (i: n
                     <div class="lm-chart-cols">${Array.from({ length: n }, (_, i) =>
                         html`<div class="lm-chart-col">${colMark(i)}</div>`)}${overlay || false}</div>
                 </div>
-                ${m.xlabels ? html`<div class="lm-chart-xaxis">${cats}</div>` : false}
+                ${fCatAxis}
             </div>
         </div>
         ${m.xtitle ? html`<div class="lm-chart-xtitle">${m.xtitle}</div>` : false}

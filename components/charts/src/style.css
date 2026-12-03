@@ -504,11 +504,25 @@
     font-weight: var(--lm-chart-xlabels-weight, normal);
 }
 
-/* unrotated: clip + ellipsis when a label is too wide */
-.lm-chart-xaxis:not([data-rotate='true']) .lm-chart-cat {
+/* unrotated: clip + ellipsis only when not wrapping or stepped */
+.lm-chart-xaxis:not([data-rotate='true']):not([data-wrap='true']):not([data-step='true']) .lm-chart-cat {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+/* multi-line clean word wrap on spaces when labels exceed slot width */
+.lm-chart-xaxis[data-wrap='true'] .lm-chart-cat {
+    white-space: normal;
+    overflow: visible;
+    line-height: 1.2;
+    padding: 0 2px;
+}
+
+/* stepped horizontal labels (explicit labelrotation: 0): never clip shown labels */
+.lm-chart-xaxis[data-step='true'] .lm-chart-cat {
+    white-space: nowrap;
+    overflow: visible;
 }
 
 /* rotated: anchor each label's RIGHT END at the column centre, angle down-left */
