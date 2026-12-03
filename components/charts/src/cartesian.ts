@@ -63,7 +63,11 @@ interface Scale {
     frac: (v: number) => number;
     /** the axis is reversed (frac and ticks already carry it) */
     rev: boolean;
+    /** true when ticks represent 0..100% shares */
+    percent: boolean;
 }
+
+const warnedPercentMixed = new WeakMap<object, Set<string>>();
 
 export const bars = (mFull: Model, ctx0: RenderCtx): View => {
     // zoom: slice the data to the active category window (bar/line only).
@@ -121,9 +125,9 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
         if (i1 > i0) ctx.zoomRange.value = [i0, i1];
     };
 
-    // Combo split (stacked forces all to bars on one axis)
-    const barSeries = vis.filter((s) => stacked || s.type === 'bar');
-    const lineSeries = stacked ? [] : vis.filter((s) => s.type !== 'bar');
+    // Combo split: only bar series stack on stackedbar; line/area series overlay
+    const barSeries = vis.filter((s) => s.type === 'bar');
+    const lineSeries = vis.filter((s) => s.type !== 'bar');
     const anyRight = vis.some((s) => s.axis === 'right');
     const anyLeft = vis.some((s) => s.axis !== 'right');
     // pure line/area chart → a thin vertical crosshair instead of a column band
@@ -131,17 +135,19 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
     // horizontal bars: only for pure bar/stacked (categories move to the y-axis)
     const horizontal = m.horizontal && lineSeries.length === 0;
     // the secondary (axis: 'right') series: vertical → the right axis;
-    // horizontal → the TOP axis (x2axis). Two scales never stack or mirror
-    // (a stack sums on one axis, a pyramid shares one centred at zero), but
-    // a stack whose series are ALL secondary is one stack on the top axis:
-    // only-secondary horizontal bars, stacked or not, draw the top axis alone.
+    // horizontal → the TOP axis (x2axis). Horizontal stacks and pyramids
+    // stay on one axis (a pyramid shares one centred at zero, and an
+    // all-secondary stack draws the top axis alone).
     // two value axes (one scale each): vertical left + right, horizontal
     // bottom + top; one-sided secondary series (stacked too) use their own
     // side alone — the other axis is not drawn
-    const hasRight = !horizontal && !stacked && anyRight && anyLeft;
+    const hasRight = !horizontal && anyRight && anyLeft;
     const rightOnly = !horizontal && anyRight && !anyLeft;
     const topOnly = horizontal && !mirror && anyRight && !anyLeft;
     const dualH = horizontal && !stacked && !mirror && anyRight && anyLeft;
+    const leftBars = barSeries.filter((s) => s.axis !== 'right');
+    const rightBars = barSeries.filter((s) => s.axis === 'right');
+    const dualStackedBars = stacked && hasRight && leftBars.length > 0 && rightBars.length > 0;
     // the right gutter is reserved only while its tick labels show (the scale stays)
     const rightGap = (hasRight || rightOnly) && m.y2labels;
     // reversed axes are physical: vertical → yreverse flips the values;
@@ -184,18 +190,34 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
     const buildScale = (sset: NormSeries[], useY: boolean, fixedK: number | null, rev: boolean): Scale => {
         let dmin = 0;
         let dmax = 0;
-        if (percent) { dmax = 100; }
-        else if (stacked || stackedArea) {
+        const setBars = stacked ? sset.filter((s) => s.type === 'bar') : [];
+        const setStacked = stackedArea || setBars.length > 0;
+        const setPercent = percent && setStacked;
+        if (setPercent) { dmax = 100; }
+        else if (setStacked) {
+            const stackSrc = stackedArea ? sset : setBars;
             for (let i = 0; i < n; i++) {
                 let pos = 0;
                 let neg = 0;
-                for (const s of sset) {
+                for (const s of stackSrc) {
                     const p = s.points[i];
                     const v = p && !p.gap ? p.value : 0;
                     if (v >= 0) pos += v; else neg += v;
                 }
                 dmax = Math.max(dmax, pos);
                 dmin = Math.min(dmin, neg);
+            }
+            // unstacked line/area series sharing an axis with stacked bars
+            // extend the scale on their own values instead of summing with bars
+            if (!stackedArea) {
+                for (const s of sset) {
+                    if (s.type === 'bar') continue;
+                    for (const p of s.points) {
+                        if (p.gap) continue;
+                        dmax = Math.max(dmax, p.value);
+                        dmin = Math.min(dmin, p.value);
+                    }
+                }
             }
             // streamgraph: bands hang half above / half below the midline
             if (stream) { const half = (dmax - dmin) / 2; dmax = half; dmin = -half; }
@@ -220,9 +242,11 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
         let hi: number;
         let ticks: number[];
         // logarithmic axis (positive data only; bars/lines, not stacked/percent)
-        const useLog = m.ylog && !percent && !(stacked || stackedArea) && dmax > 0;
-        if (percent) {
-            lo = 0; hi = 100; ticks = [100, 75, 50, 25, 0];
+        const useLog = m.ylog && !setPercent && !setStacked && dmax > 0;
+        if (setPercent) {
+            lo = 0; hi = 100;
+            const k = fixedK || 4;
+            ticks = Array.from({ length: k + 1 }, (_, i) => Math.round(((k - i) / k) * 100 * 1e9) / 1e9);
         } else if (useLog) {
             const loExp = Math.floor(Math.log10(dmin > 0 ? dmin : dmax / 100));
             const hiExp = Math.ceil(Math.log10(dmax));
@@ -262,7 +286,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
         // a reversed axis grows downwards: the fraction flips, the ticks too
         const frac = rev ? (v: number): number => 1 - up(v) : up;
         if (rev) ticks = [...ticks].reverse();
-        return { lo, hi, range, baseV, basePct: frac(baseV) * 100, ticks, frac, rev };
+        return { lo, hi, range, baseV, basePct: frac(baseV) * 100, ticks, frac, rev, percent: setPercent };
     };
 
     const primarySet = dualH || (hasRight && !stackedArea) ? vis.filter((s) => s.axis !== 'right') : vis;
@@ -271,72 +295,99 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
         ? buildScale(vis.filter((s) => s.axis === 'right'), false, primary.ticks.length - 1, horizontal ? m.x2reverse : m.y2reverse)
         : null;
     const scaleOf = (s: NormSeries): Scale => (s.axis === 'right' && secondary ? secondary : primary);
+    // A raw-valued (non-bar) series cannot share a 0..100% axis with stacked
+    // bars; omit it from drawing and warn once per chart instance.
+    const drawnLineSeries = stackedArea
+        ? lineSeries
+        : lineSeries.filter((s) => {
+            if (!scaleOf(s).percent) return true;
+            let seen = warnedPercentMixed.get(ctx0.hoverCol);
+            if (!seen) { seen = new Set(); warnedPercentMixed.set(ctx0.hoverCol, seen); }
+            const key = s.name + '\0' + s.axis;
+            if (!seen.has(key)) {
+                seen.add(key);
+                if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+                    console.warn(
+                        `[@lemonadejs/charts] Series "${s.name}" (${s.type}) cannot share a percent-stacked axis; `
+                        + 'omitted. Assign it to a separate non-percent axis.',
+                    );
+                }
+            }
+            return false;
+        });
+    const drawnSeries = stackedArea ? vis : vis.filter((s) => s.type === 'bar' || !scaleOf(s).percent);
     const ticks = primary.ticks;
     const baseV = primary.baseV;
 
     const column = (i: number): View => {
         const cat = m.categories[i] != null ? m.categories[i] : '';
-        const colTot = barSeries.reduce((sum, s) => sum + (s.points[i] && !s.points[i].gap ? s.points[i].value : 0), 0);
-        let accPos = 0; // running offsets for stacked segments (% of plot)
-        let accNeg = 0;
 
-        const bar = (s: NormSeries): View | false => {
-            const pt = s.points[i];
-            if (!pt || pt.gap) return false;
-            const sc = scaleOf(s);
-            const v = pt.value;
-            let len: number;
-            let bottom: number;
-            if (percent) {
-                len = colTot > 0 ? (v / colTot) * 100 : 0;
-                bottom = accPos;
-                accPos += len;
-            } else if (stacked) {
-                // built upwards from the unreversed baseline, flipped below
-                const base = sc.rev ? 100 - sc.basePct : sc.basePct;
-                len = (Math.abs(v) / sc.range) * 100;
-                if (v >= 0) { bottom = base + accPos; accPos += len; }
-                else { bottom = base - accNeg - len; accNeg += len; }
-            } else {
-                // frac already carries the reversal: order the two ends
-                const cv = Math.max(sc.lo, Math.min(sc.hi, v));
-                const a = sc.frac(Math.min(cv, sc.baseV)) * 100;
-                const b = sc.frac(Math.max(cv, sc.baseV)) * 100;
-                bottom = Math.min(a, b);
-                len = Math.abs(b - a);
-            }
-            if (sc.rev && (percent || stacked)) bottom = 100 - bottom - len;
+        const renderBars = (bars: NormSeries[]): Array<View | false> => {
+            const colTot = bars.reduce((sum, s) => sum + (s.points[i] && !s.points[i].gap ? s.points[i].value : 0), 0);
+            let accPos = 0; // running offsets for stacked segments (% of plot)
+            let accNeg = 0;
+            return bars.map((s) => {
+                const pt = s.points[i];
+                if (!pt || pt.gap) return false;
+                const sc = scaleOf(s);
+                const v = pt.value;
+                let len: number;
+                let bottom: number;
+                if (percent) {
+                    len = colTot > 0 ? (v / colTot) * 100 : 0;
+                    bottom = accPos;
+                    accPos += len;
+                } else if (stacked) {
+                    // built upwards from the unreversed baseline, flipped below
+                    const base = sc.rev ? 100 - sc.basePct : sc.basePct;
+                    len = (Math.abs(v) / sc.range) * 100;
+                    if (v >= 0) { bottom = base + accPos; accPos += len; }
+                    else { bottom = base - accNeg - len; accNeg += len; }
+                } else {
+                    // frac already carries the reversal: order the two ends
+                    const cv = Math.max(sc.lo, Math.min(sc.hi, v));
+                    const a = sc.frac(Math.min(cv, sc.baseV)) * 100;
+                    const b = sc.frac(Math.max(cv, sc.baseV)) * 100;
+                    bottom = Math.min(a, b);
+                    len = Math.abs(b - a);
+                }
+                if (sc.rev && (percent || stacked)) bottom = 100 - bottom - len;
 
-            const share = percent ? Math.round(len) : null;
-            const tipName = cat ? cat + ' · ' + s.name : s.name;
-            const tipValue = share != null ? fmt(v) + ' (' + share + '%)' : fmt(v);
-            const showLabel = showLabels(s, m) && v !== 0 && (!stacked || len >= 9);
-            const labelText = share != null ? share + '%' : fmt(v);
-            // bottom/height map to the value axis; horizontal swaps them to left/width
-            const barStyle = horizontal
-                ? css({ left: bottom + '%', width: len + '%', background: s.color, boxShadow: outline(s.bordercolor, s.borderwidth) })
-                : css({ bottom: bottom + '%', height: len + '%', background: s.color, boxShadow: outline(s.bordercolor, s.borderwidth) });
-            return html`<div class="lm-chart-bar" data-orient="${horizontal ? 'h' : false}"
-                style="${barStyle}"
-                data-neg="${(v < sc.baseV) !== sc.rev ? 'true' : false}"
-                data-dim="${ctx.hover.value && ctx.hover.value !== s.name ? 'true' : false}"
-                onmousemove="${(e: MouseEvent) => {
-                    if (!shared) ctx.showTip(e, tipName, [{ name: s.name, value: tipValue, color: s.color, border: s.bordercolor }]);
-                }}"
-                onmouseleave="${() => { if (!shared) ctx.hideTip(); }}"
-                onclick="${() => ctx.fire({ ...pt, color: s.color }, sIndex(s), i)}">${
-                showLabel ? html`<span class="lm-chart-value">${labelText}</span>` : false
-            }</div>`;
+                const share = percent ? Math.round(len) : null;
+                const tipName = cat ? cat + ' · ' + s.name : s.name;
+                const tipValue = share != null ? fmt(v) + ' (' + share + '%)' : fmt(v);
+                const showLabel = showLabels(s, m) && v !== 0 && (!stacked || len >= 9);
+                const labelText = share != null ? share + '%' : fmt(v);
+                // bottom/height map to the value axis; horizontal swaps them to left/width
+                const barStyle = horizontal
+                    ? css({ left: bottom + '%', width: len + '%', background: s.color, boxShadow: outline(s.bordercolor, s.borderwidth) })
+                    : css({ bottom: bottom + '%', height: len + '%', background: s.color, boxShadow: outline(s.bordercolor, s.borderwidth) });
+                return html`<div class="lm-chart-bar" data-orient="${horizontal ? 'h' : false}"
+                    style="${barStyle}"
+                    data-neg="${(v < sc.baseV) !== sc.rev ? 'true' : false}"
+                    data-dim="${ctx.hover.value && ctx.hover.value !== s.name ? 'true' : false}"
+                    onmousemove="${(e: MouseEvent) => {
+                        if (!shared) ctx.showTip(e, tipName, [{ name: s.name, value: tipValue, color: s.color, border: s.bordercolor }]);
+                    }}"
+                    onmouseleave="${() => { if (!shared) ctx.hideTip(); }}"
+                    onclick="${() => ctx.fire({ ...pt, color: s.color }, sIndex(s), i)}">${
+                    showLabel ? html`<span class="lm-chart-value">${labelText}</span>` : false
+                }</div>`;
+            });
         };
 
-        // Stacked: all bars in one slot. Grouped/combo: one slot per bar series.
-        const inner = stacked
-            ? barSeries.map((s) => bar(s))
-            : barSeries.map((s) => html`<div class="lm-chart-barslot">${bar(s)}</div>`);
+        // Stacked: all bars on one axis share one slot; when bars span both
+        // vertical axes, each axis stacks in its own barslot so two scales
+        // never sum together. Grouped/combo: one slot per bar series.
+        const inner = dualStackedBars
+            ? [leftBars, rightBars].map((grp) => html`<div class="lm-chart-barslot">${renderBars(grp)}</div>`)
+            : stacked
+                ? renderBars(barSeries)
+                : barSeries.map((s) => html`<div class="lm-chart-barslot">${renderBars([s])[0]}</div>`);
 
         const colTip = (e: MouseEvent): void => {
             ctx.hoverCol.value = i;
-            ctx.showTip(e, cat || 'Series', vis.filter((s) => s.points[i] && !s.points[i].gap).map((s) => ({
+            ctx.showTip(e, cat || 'Series', drawnSeries.filter((s) => s.points[i] && !s.points[i].gap).map((s) => ({
                 name: s.name, value: fmt(s.points[i].value), color: s.color,
                 border: s.bordercolor,
             })));
@@ -350,6 +401,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
                 data-kb="${ctx.kb.value === i ? 'true' : false}"
                 data-line="${crosshair ? 'true' : false}"></div>
             <div class="lm-chart-stack" data-stacked="${stacked ? 'true' : false}"
+                data-dual="${dualStackedBars ? 'true' : false}"
                 data-orient="${horizontal ? 'h' : false}"
                 data-mirror="${mirror ? 'true' : false}">${inner}</div>
         </div>`;
@@ -358,7 +410,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
     // Line/area overlay: SVG paths (non-scaling stroke) + HTML markers. Each
     // series plots against its own axis; gaps (null points) break the line.
     const lineOverlay = ((): View | false => {
-        if (lineSeries.length === 0) return false;
+        if (drawnLineSeries.length === 0) return false;
         // drawing order: a filled series is drawn whole (its fill, then its
         // stroke) in series order, so a later area covers an earlier one's
         // stroke as in Excel; unfilled lines go on top of every area
@@ -463,7 +515,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
         // line-end series labels, nudged apart when two lines end close
         const endLabels: Array<{ x: number; y: number; name: string; color: string; dim: string | false }> = [];
 
-        for (const s of lineSeries) {
+        for (const s of drawnLineSeries) {
             const sc = scaleOf(s);
             const xy = (i: number, v: number): [number, number] =>
                 [colCenter(i), (1 - sc.frac(v)) * 100];
@@ -554,7 +606,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
     // x on the series' value scale (primary, or the top axis for 'right')
     const rowCenter = (i: number): number => (m.yreverse ? 100 - ((i + 0.5) / n) * 100 : ((i + 0.5) / n) * 100);
     const trendOverlay = ((): View | false => {
-        const trends = vis.filter((s) => s.trendline).map((s) => {
+        const trends = drawnSeries.filter((s) => s.trendline).map((s) => {
             const sc = scaleOf(s);
             // reversed x: fit in the data order and mirror the curve (a fit on
             // the reversed index would differ for log/power/moving averages)
@@ -673,7 +725,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
             case 'End': next = n - 1; break;
             case 'Enter': case ' ': {
                 const i = kbActive();
-                if (i != null) { const s = vis[0]; if (s && s.points[i] && !s.points[i].gap) ctx.fire({ ...s.points[i], color: s.color }, sIndex(s), i); }
+                if (i != null) { const s = drawnSeries[0]; if (s && s.points[i] && !s.points[i].gap) ctx.fire({ ...s.points[i], color: s.color }, sIndex(s), i); }
                 e.preventDefault();
                 return;
             }
@@ -775,7 +827,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
     const rightScale = rightOnly ? primary : secondary;
     const rightAxis = rightScale && rightGap
         ? html`<div class="lm-chart-grid-right">${rightScale.ticks.map(
-            (t) => html`<div class="lm-chart-gridline-r"><span class="lm-chart-tick-r">${percent ? Math.round(t) + '%' : fmt(t)}</span></div>`,
+            (t) => html`<div class="lm-chart-gridline-r"><span class="lm-chart-tick-r">${rightScale.percent ? Math.round(t) + '%' : fmt(t)}</span></div>`,
         )}</div>`
         : false;
 
@@ -788,7 +840,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
         // is the x2axis (the axis: 'right' series)
         const valueRow = (sc: Scale, top: boolean): View => html`<div class="lm-chart-xvalues"
             data-top="${top ? 'true' : false}">${[...sc.ticks].reverse().map(
-            (t) => html`<div class="lm-chart-xval"><span>${percent ? Math.round(t) + '%' : fmt(t)}</span></div>`)}</div>`;
+            (t) => html`<div class="lm-chart-xval"><span>${sc.percent ? Math.round(t) + '%' : fmt(t)}</span></div>`)}</div>`;
         // an axis with no visible series is not drawn
         const topScale = topOnly ? primary : dualH ? secondary : null;
         const showBottom = !topOnly;
@@ -821,7 +873,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
     const leftLabels = m.ylabels && !rightOnly;
     const valPx = fontPx(m.fonts, 'ylabels', 0);
     const gutter = valPx > 0 && leftLabels
-        ? Math.max(44, Math.ceil(Math.max(...ticks.map((t) => (percent ? Math.round(t) + '%' : fmt(t)).length)) * 0.6 * valPx) + 12)
+        ? Math.max(44, Math.ceil(Math.max(...ticks.map((t) => (primary.percent ? Math.round(t) + '%' : fmt(t)).length)) * 0.6 * valPx) + 12)
         : 0;
     return html`<div class="lm-chart-plotblock" style="${gutter ? css({ '--lm-chart-gutter': gutter + 'px' })
         : leftLabels ? false : css({ '--lm-chart-gutter': 'var(--lm-chart-pad-r)' })}">
@@ -833,7 +885,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
                         style="${rightGap ? css({ right: 40 }) : false}">${ticks.map(
                         (t) => html`<div class="lm-chart-gridline"
                             data-zero="${Math.abs(t - baseV) < 1e-9 ? 'true' : false}">${
-                            leftLabels ? html`<span class="lm-chart-tick">${percent ? Math.round(t) + '%' : fmt(t)}</span>` : false
+                            leftLabels ? html`<span class="lm-chart-tick">${primary.percent ? Math.round(t) + '%' : fmt(t)}</span>` : false
                         }</div>`,
                     )}</div>
                     ${refBands}${xGrid}
