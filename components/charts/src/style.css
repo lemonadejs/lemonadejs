@@ -459,6 +459,37 @@
     margin-top: 3px;
 }
 
+/* bar value label relocated inside its bar to stay clear of a crossing line */
+.lm-chart-barslot .lm-chart-bar .lm-chart-value[data-inside='true'] {
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    transform: translateX(-50%);
+    margin: 0;
+    white-space: nowrap;
+}
+
+/* combo bar value label relocated above/below or centered on a narrow bar */
+.lm-chart-barslot .lm-chart-value[data-reloc='true'] {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    white-space: nowrap;
+}
+
+/* combo bar value label drawn over a crossing line with surface backing */
+.lm-chart-barslot .lm-chart-value[data-backed='true'] {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    z-index: 2;
+    background: var(--lm-chart-surface);
+    padding: 0 3px;
+    border-radius: 3px;
+    line-height: 1.2;
+}
+
 /* stacked labels live centred inside the segment */
 .lm-chart-stack[data-stacked='true'] .lm-chart-value {
     position: static;

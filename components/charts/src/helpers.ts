@@ -249,22 +249,34 @@ export const stepPath = (pts: Array<[number, number]>, mid: boolean): string => 
     return d;
 };
 
-/** Smooth (Catmull-Rom → cubic bezier) path through points. */
-export const smoothPath = (pts: Array<[number, number]>): string => {
-    if (pts.length < 3) return polyPath(pts);
-    let d = 'M ' + pts[0][0].toFixed(2) + ',' + pts[0][1].toFixed(2);
+/** Catmull-Rom cubic bezier segments ([c1x, c1y, c2x, c2y, x2, y2]) per span. */
+export const smoothControls = (pts: Array<[number, number]>): Array<[number, number, number, number, number, number]> => {
+    const out: Array<[number, number, number, number, number, number]> = [];
     const t = 0.16;
     for (let i = 0; i < pts.length - 1; i++) {
         const p0 = pts[i - 1] || pts[i];
         const p1 = pts[i];
         const p2 = pts[i + 1];
         const p3 = pts[i + 2] || p2;
-        const c1x = p1[0] + (p2[0] - p0[0]) * t;
-        const c1y = p1[1] + (p2[1] - p0[1]) * t;
-        const c2x = p2[0] - (p3[0] - p1[0]) * t;
-        const c2y = p2[1] - (p3[1] - p1[1]) * t;
+        out.push([
+            p1[0] + (p2[0] - p0[0]) * t,
+            p1[1] + (p2[1] - p0[1]) * t,
+            p2[0] - (p3[0] - p1[0]) * t,
+            p2[1] - (p3[1] - p1[1]) * t,
+            p2[0],
+            p2[1],
+        ]);
+    }
+    return out;
+};
+
+/** Smooth (Catmull-Rom → cubic bezier) path through points. */
+export const smoothPath = (pts: Array<[number, number]>): string => {
+    if (pts.length < 3) return polyPath(pts);
+    let d = 'M ' + pts[0][0].toFixed(2) + ',' + pts[0][1].toFixed(2);
+    for (const [c1x, c1y, c2x, c2y, x2, y2] of smoothControls(pts)) {
         d += ' C ' + c1x.toFixed(2) + ',' + c1y.toFixed(2) + ' ' +
-            c2x.toFixed(2) + ',' + c2y.toFixed(2) + ' ' + p2[0].toFixed(2) + ',' + p2[1].toFixed(2);
+            c2x.toFixed(2) + ',' + c2y.toFixed(2) + ' ' + x2.toFixed(2) + ',' + y2.toFixed(2);
     }
     return d;
 };
