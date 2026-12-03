@@ -908,6 +908,7 @@
     transform: translateY(-50%);
     margin: 0 0 0 4px;
     text-align: left;
+    white-space: nowrap;
 }
 
 /* value tick row under the horizontal plot, offset to align under the bars */

@@ -2506,4 +2506,55 @@ describe('components/charts — series options, trendlines and axes', () => {
             else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
         }
     });
+
+    it('horizontal bars expand the value scale to leave room past the longest bar for its value label', () => {
+        // jsdom has no layout or 2D canvas: stub 390px wide container and 7.5px/char
+        const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+            font: '',
+            measureText: (s: string) => ({ width: s.length * 7.5 }),
+        } as unknown as CanvasRenderingContext2D);
+        const wDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+        const hDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 390 });
+        Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 220 });
+        try {
+            h = t(Chart, {
+                type: 'bar',
+                horizontal: true,
+                categories: ['Alpha', 'Beta', 'Gamma', 'Delta'],
+                series: [{ name: 'Total', data: [904.37, 887.15, 861.90, 12.40] }],
+                valueprefix: '$',
+                compact: false,
+                decimals: 2,
+                labels: true,
+            });
+            const bars = h.queryAll('.lm-chart-bar');
+            const topBarW = parseFloat(styleN(bars[0]).match(/width:([\d.]+)%/)![1]);
+            // Previously hi=1000 put 904.37 at 90.4%, leaving ~30px for a ~53px '$904.37' label.
+            // With headroom on the scale (hi >= 1200), the longest bar stays <= 80% of the plot width.
+            expect(topBarW).toBeLessThanOrEqual(80);
+            h.unmount();
+
+            // When labels are off, the scale is NOT inflated
+            h = t(Chart, {
+                type: 'bar',
+                horizontal: true,
+                categories: ['Alpha', 'Beta'],
+                series: [{ name: 'Total', data: [904.37, 12.40] }],
+                valueprefix: '$',
+                compact: false,
+                decimals: 2,
+                labels: false,
+            });
+            const barsNoLabel = h.queryAll('.lm-chart-bar');
+            const topBarNoLabelW = parseFloat(styleN(barsNoLabel[0]).match(/width:([\d.]+)%/)![1]);
+            expect(topBarNoLabelW).toBeCloseTo(90.437, 1);
+        } finally {
+            spy.mockRestore();
+            if (wDesc) Object.defineProperty(HTMLElement.prototype, 'clientWidth', wDesc);
+            else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+            if (hDesc) Object.defineProperty(HTMLElement.prototype, 'clientHeight', hDesc);
+            else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
+        }
+    });
 });
