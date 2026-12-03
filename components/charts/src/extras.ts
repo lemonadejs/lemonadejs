@@ -3,9 +3,9 @@
  * treemap and the sparkline mode.
  */
 import { css, html, type View } from 'lemonadejs';
-import { PALETTES, isStrokeMarker, markerStroke, showLabels, type Model, type NormPoint, type NormSeries, type RenderCtx } from './model';
-import { fixedScale, lerpColor, niceExtent, polyPath, smoothPath, squarify, stepPath, textOn } from './helpers';
-import { gutterVars, pointLabel, strokeStyle, trendPath } from './cartesian';
+import { PALETTES, axisFontSpec, isStrokeMarker, markerStroke, showLabels, type Model, type NormPoint, type NormSeries, type RenderCtx } from './model';
+import { DEFAULT_CHART_FONT, fixedScale, lerpColor, measureTextWidth, niceExtent, polyPath, smoothPath, squarify, stepPath, textOn, thinTickMask } from './helpers';
+import { measureYAxes, pointLabel, strokeStyle, trendPath } from './cartesian';
 
 /* ----- scatter / bubble (numeric x + y axes) ----- */
 export const scatterChart = (m: Model, ctx: RenderCtx): View => {
@@ -192,21 +192,26 @@ export const scatterChart = (m: Model, ctx: RenderCtx): View => {
     const leftLabels = m.ylabels && !rightOnly;
     const rightShown = (dual || rightOnly) && m.y2labels;
     const rightTicks = rightOnly ? yTicks : y2Ticks;
-    const gutters = gutterVars(
-        m, ctx, leftLabels, leftLabels ? yTicks.map((t) => ctx.fmt(t)) : [],
-        rightShown, rightShown ? rightTicks.map((t) => ctx.fmt(t)) : [],
-    );
+    const { leftMask: yMask, rightMask: y2Mask, gutters } = measureYAxes(m, ctx, leftLabels, yTicks, ctx.fmt, rightShown, rightTicks);
     const rightAxis = rightShown
         ? html`<div class="lm-chart-grid-right">${rightTicks.map(
-            (t) => html`<div class="lm-chart-gridline-r"><span class="lm-chart-tick-r">${ctx.fmt(t)}</span></div>`)}</div>`
+            (t, i) => html`<div class="lm-chart-gridline-r">${
+                y2Mask[i] ? html`<span class="lm-chart-tick-r">${ctx.fmt(t)}</span>` : false
+            }</div>`)}</div>`
         : false;
+    const sBox = ctx.metrics.value;
+    const xfmt = ctx.xformat();
+    const xTickLabels = m.xlabels ? xTicks.map((t) => (typeof xfmt === 'function' ? String(xfmt(t)) : ctx.fmt(t))) : [];
+    const xSpec = axisFontSpec(m.fonts, 'xlabels', sBox ? sBox.fontSize : 16, sBox ? sBox.fontFamily : DEFAULT_CHART_FONT);
+    const xAvail = sBox && sBox.plotW > 0 ? Math.max(0, sBox.plotW - gutters.left - gutters.right) : 0;
+    const xMask = m.xlabels ? thinTickMask(xTickLabels.map((s) => measureTextWidth(s, xSpec.font, xSpec.px)), xAvail, 10, xTicks.findIndex((t) => Math.abs(t) < 1e-9)) : [];
     return html`<div class="lm-chart-plotblock" style="${Object.keys(gutters.vars).length ? css(gutters.vars) : false}">
         <div class="lm-chart-area">
             ${m.ytitle && !rightOnly ? html`<div class="lm-chart-ytitle"><span>${m.ytitle}</span></div>` : false}
             <div class="lm-chart-plotcol">
                 <div class="lm-chart-plot" data-right="${rightShown ? 'true' : false}">
                     <div class="lm-chart-grid" data-off="${m.gridlines ? false : 'true'}">${yTicks.map(
-                        (t) => html`<div class="lm-chart-gridline">${leftLabels ? html`<span class="lm-chart-tick">${ctx.fmt(t)}</span>` : false}</div>`,
+                        (t, i) => html`<div class="lm-chart-gridline">${leftLabels && yMask[i] ? html`<span class="lm-chart-tick">${ctx.fmt(t)}</span>` : false}</div>`,
                     )}</div>
                     <div class="lm-chart-grid" data-orient="h" data-off="${m.gridlines ? false : 'true'}">${xs.ticks.map(
                         () => html`<div class="lm-chart-gridline"></div>`,
@@ -220,11 +225,9 @@ export const scatterChart = (m: Model, ctx: RenderCtx): View => {
                     </div>
                     ${rightAxis}
                 </div>
-                ${m.xlabels ? html`<div class="lm-chart-xvalues">${xTicks.map(
-                    (t) => {
-                        const xfmt = ctx.xformat();
-                        return html`<div class="lm-chart-xval"><span>${typeof xfmt === 'function' ? String(xfmt(t)) : ctx.fmt(t)}</span></div>`;
-                    })}</div>` : false}
+                ${m.xlabels ? html`<div class="lm-chart-xvalues">${xTickLabels.map(
+                    (lbl, i) => html`<div class="lm-chart-xval">${xMask[i] ? html`<span>${lbl}</span>` : false}</div>`,
+                )}</div>` : false}
                 ${m.xtitle ? html`<div class="lm-chart-xtitle">${m.xtitle}</div>` : false}
             </div>
             ${m.y2title && (dual || rightOnly) ? html`<div class="lm-chart-ytitle lm-chart-y2title"><span>${m.y2title}</span></div>` : false}

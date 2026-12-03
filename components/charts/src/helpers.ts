@@ -397,6 +397,43 @@ export const measureMaxWidth = (labels: string[], font: string, fallbackPx: numb
     return max;
 };
 
+/**
+ * Pick which evenly-spaced tick labels fit inside `availPx` with at least
+ * `minGap` px between adjacent labels. Always preserves both axis-end labels,
+ * and keeps `zeroIdx` (when the axis crosses zero) only when it fits between
+ * the kept ends; all gridlines (including the zero gridline) stay unchanged.
+ * Returns all `true` when `availPx <= 0` (unmeasured jsdom).
+ */
+export const thinTickMask = (sizes: number[], availPx: number, minGap: number, zeroIdx = -1): boolean[] => {
+    const m = sizes.length;
+    if (m <= 2 || availPx <= 0) return sizes.map(() => true);
+    const last = m - 1;
+    const stepPx = availPx / last;
+    const hasZero = zeroIdx > 0 && zeroIdx < last;
+    const fitsPair = (i: number, j: number): boolean =>
+        (j - i) * stepPx >= (sizes[i] + sizes[j]) / 2 + minGap;
+    const fits = (idxs: number[]): boolean => {
+        for (let k = 0; k < idxs.length - 1; k++) {
+            if (!fitsPair(idxs[k], idxs[k + 1])) return false;
+        }
+        return true;
+    };
+    const toMask = (idxs: number[]): boolean[] => {
+        const mask = sizes.map(() => false);
+        for (const i of idxs) mask[i] = true;
+        return mask;
+    };
+    for (let d = 1; d <= last; d++) {
+        if (last % d !== 0) continue;
+        if (hasZero && zeroIdx % d !== 0) continue;
+        const idxs: number[] = [];
+        for (let i = 0; i <= last; i += d) idxs.push(i);
+        if (fits(idxs)) return toMask(idxs);
+    }
+    if (hasZero && fits([0, zeroIdx, last])) return toMask([0, zeroIdx, last]);
+    return toMask([0, last]);
+};
+
 /** A full annulus at arbitrary radii via even-odd fill of two circles. */
 export const annulus = (rOut: number, rIn: number): string =>
     `M 50 ${f(50 - rOut)} A ${f(rOut)} ${f(rOut)} 0 1 1 50 ${f(50 + rOut)} A ${f(rOut)} ${f(rOut)} 0 1 1 50 ${f(50 - rOut)} Z ` +

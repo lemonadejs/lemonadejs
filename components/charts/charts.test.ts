@@ -2468,4 +2468,129 @@ describe('components/charts — series options, trendlines and axes', () => {
             spy.mockRestore();
         }
     });
+
+    it('value-axis ticks thin to fit short plot height and narrow horizontal plot width', () => {
+        // jsdom has no layout or 2D canvas: stub a short 120px chart (plot height ~72px)
+        const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+            font: '',
+            measureText: (s: string) => ({ width: s.length * 8 }),
+        } as unknown as CanvasRenderingContext2D);
+        const wDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+        const hDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 390 });
+        Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+            configurable: true,
+            get() {
+                return (this as HTMLElement).classList?.contains('lm-chart-plot') ? 72 : 120;
+            },
+        });
+        try {
+            h = t(Chart, {
+                type: 'line',
+                height: 120,
+                legend: false,
+                categories: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+                series: [{ name: 'Metric', data: [42000, 51000, 47000, 63000, 58000, 68000] }],
+            });
+            const ticks = h.queryAll('.lm-chart-tick').map((e) => e.textContent);
+            // Previously drew 7 ticks (70k..40k) 12px apart; must thin to <= 4 readable ticks
+            expect(ticks.length).toBeGreaterThanOrEqual(2);
+            expect(ticks.length).toBeLessThanOrEqual(4);
+            h.unmount();
+
+            // Also thins horizontal value-axis ticks when wide labels would collide at 390px
+            h = t(Chart, {
+                type: 'bar',
+                horizontal: true,
+                categories: ['A', 'B'],
+                series: [{ name: 'Total', data: [904.37, 12.40] }],
+                valueprefix: '$',
+                compact: false,
+                decimals: 2,
+            });
+            const shownX = h.queryAll('.lm-chart-xval span').map((e) => e.textContent);
+            // Each tick like '$1000.00' is 64px wide; at ~320px plot width at most 4 fit without colliding
+            expect(shownX.length).toBeGreaterThanOrEqual(2);
+            expect(shownX.length).toBeLessThanOrEqual(4);
+        } finally {
+            spy.mockRestore();
+            if (wDesc) Object.defineProperty(HTMLElement.prototype, 'clientWidth', wDesc);
+            else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+            if (hDesc) Object.defineProperty(HTMLElement.prototype, 'clientHeight', hDesc);
+            else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
+        }
+    });
+
+    it('tick thinning keeps both axis ends, labels zero on signed data when it fits (keeping the zero gridline), and preserves upstream scale domain', () => {
+        const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+            font: '',
+            measureText: (s: string) => ({ width: s.length * 8 }),
+        } as unknown as CanvasRenderingContext2D);
+        const wDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+        const hDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 390 });
+        Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+            configurable: true,
+            get() {
+                return (this as HTMLElement).classList?.contains('lm-chart-plot') ? 75 : 150;
+            },
+        });
+        try {
+            // 1. Short 150px line chart with values 36..54 keeps upstream domain 35..55,
+            //    all 5 gridlines, and middle tick 45 (3 labels: 55, 45, 35)
+            h = t(Chart, {
+                type: 'line',
+                height: 150,
+                legend: false,
+                categories: ['A', 'B', 'C', 'D'],
+                series: [{ name: 'Trend', data: [36, 44, 48, 54] }],
+            });
+            const gridlines = h.queryAll('.lm-chart-grid .lm-chart-gridline');
+            const yTicks = h.queryAll('.lm-chart-tick').map((e) => e.textContent);
+            expect(gridlines.length).toBe(5);
+            expect(yTicks).toEqual(['55', '45', '35']);
+            h.unmount();
+
+            // 2. Even tick count (6 ticks: $0..$1000) keeps BOTH axis ends ($0.00 and $1000.00) when thinned
+            h = t(Chart, {
+                type: 'bar',
+                horizontal: true,
+                categories: ['A', 'B'],
+                series: [{ name: 'Total', data: [904.37, 12.40] }],
+                valueprefix: '$',
+                compact: false,
+                decimals: 2,
+                labels: false,
+            });
+            const xTicks = h.queryAll('.lm-chart-xval span').map((e) => e.textContent);
+            expect(xTicks[0]).toBe('$0.00');
+            expect(xTicks[xTicks.length - 1]).toBe('$1000.00');
+            h.unmount();
+
+            // 3. Signed data keeps both axis ends AND 0 when thinned on a short plot
+            Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+                configurable: true,
+                get() {
+                    return (this as HTMLElement).classList?.contains('lm-chart-plot') ? 68 : 110;
+                },
+            });
+            h = t(Chart, {
+                type: 'bar',
+                height: 110,
+                legend: false,
+                categories: ['A', 'B'],
+                series: [{ name: 'Delta', data: [-40, 60] }],
+            });
+            const signedTicks = h.queryAll('.lm-chart-tick').map((e) => e.textContent);
+            expect(signedTicks[0]).toBe('60');
+            expect(signedTicks[signedTicks.length - 1]).toBe('-40');
+            expect(signedTicks).toContain('0');
+        } finally {
+            spy.mockRestore();
+            if (wDesc) Object.defineProperty(HTMLElement.prototype, 'clientWidth', wDesc);
+            else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+            if (hDesc) Object.defineProperty(HTMLElement.prototype, 'clientHeight', hDesc);
+            else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
+        }
+    });
 });
