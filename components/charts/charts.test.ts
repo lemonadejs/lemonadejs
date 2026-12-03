@@ -2468,4 +2468,42 @@ describe('components/charts — series options, trendlines and axes', () => {
             spy.mockRestore();
         }
     });
+
+    it('horizontal bars measure --lm-ycats-w beyond 150px when wide enough and keep ytitle outside plotcol', () => {
+        // jsdom has no layout or 2D canvas: stub clientWidth=640 and measureText=7px/char
+        const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+            font: '',
+            measureText: (s: string) => ({ width: s.length * 7 }),
+        } as unknown as CanvasRenderingContext2D);
+        const wDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+        const hDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 640 });
+        Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 240 });
+        try {
+            h = t(Chart, {
+                type: 'bar',
+                horizontal: true,
+                categories: ['A fairly long category name number one', 'Short item'],
+                series: [{ name: 'Score', data: [480, 110] }],
+                yaxis: { title: 'Category' },
+            });
+            const pb = h.query('.lm-chart-plotblock')!;
+            const m = styleN(pb).match(/--lm-ycats-w:(\d+)px/);
+            expect(m).not.toBeNull();
+            // 38 chars * 7 = 266px + 12px = 278px, capped at 42% of 640 (~268px), well above the old 150px cap
+            expect(Number(m![1])).toBeGreaterThan(200);
+            // ytitle sits outside .lm-chart-plotcol so xvalues and harea share the exact same left edge
+            const plotcol = h.query('.lm-chart-plotcol');
+            expect(plotcol).not.toBeNull();
+            expect(plotcol!.querySelector('.lm-chart-ytitle')).toBeNull();
+            expect(plotcol!.querySelector('.lm-chart-xvalues')).not.toBeNull();
+            expect(plotcol!.querySelector('.lm-chart-harea')).not.toBeNull();
+        } finally {
+            spy.mockRestore();
+            if (wDesc) Object.defineProperty(HTMLElement.prototype, 'clientWidth', wDesc);
+            else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+            if (hDesc) Object.defineProperty(HTMLElement.prototype, 'clientHeight', hDesc);
+            else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
+        }
+    });
 });

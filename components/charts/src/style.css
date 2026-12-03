@@ -726,9 +726,15 @@
     align-items: stretch;
 }
 
-/* category labels: a left column, one row per category, aligned to the bars */
+/* category labels: a left column, one row per category, aligned to the bars.
+   Locked to --lm-ycats-w (min-width: 0) so long labels wrap instead of pushing
+   .lm-chart-plot past --lm-ycats-w and misaligning .lm-chart-xvalues ticks. */
 .lm-chart-ycats {
     flex: 0 0 var(--lm-ycats-w);
+    width: var(--lm-ycats-w);
+    max-width: var(--lm-ycats-w);
+    min-width: 0;
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
 }
@@ -744,6 +750,7 @@
 .lm-chart-ycat {
     flex: 1 1 0;
     min-height: 0;
+    min-width: 0;
     display: flex;
     align-items: center;
     justify-content: flex-end;
@@ -754,9 +761,9 @@
     font-style: var(--lm-chart-ylabels-style, normal);
     font-weight: var(--lm-chart-ylabels-weight, normal);
     text-align: right;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: break-word;
 }
 
 /* horizontal plot: no left gutter (ticks are on the bottom row) */
