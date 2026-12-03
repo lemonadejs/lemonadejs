@@ -1,6 +1,6 @@
 // src/react.ts
 import { createElement, forwardRef, useEffect, useImperativeHandle, useRef } from "react";
-import { contract, mount, store } from "./lemonade.mjs";
+import { contract, mount, store } from "lemonadejs";
 var reactAlias = function(event) {
   return "on" + event.charAt(2).toUpperCase() + event.slice(3);
 };

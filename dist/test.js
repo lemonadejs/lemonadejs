@@ -27,7 +27,7 @@ __export(test_exports, {
   verify: () => verify
 });
 module.exports = __toCommonJS(test_exports);
-var import_index = require("./lemonade.js");
+var import_index = require("lemonadejs");
 var serialize = function(node, depth) {
   const pad = "  ".repeat(depth);
   if (node.nodeType === 3) {

@@ -1,5 +1,5 @@
 // src/test.ts
-import { mount, inspect, contract as contractOf, store } from "./lemonade.mjs";
+import { mount, inspect, contract as contractOf, store } from "lemonadejs";
 var serialize = function(node, depth) {
   const pad = "  ".repeat(depth);
   if (node.nodeType === 3) {
