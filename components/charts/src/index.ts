@@ -274,7 +274,7 @@ export const Charts = component('charts', {
     gridlines: true,         // show horizontal y-gridlines
     valueprefix: '',         // unit prefix on values (e.g. '$')
     valuesuffix: '',         // unit suffix on values (e.g. ' USD')
-    labelrotation: Number,   // x-label angle in deg (unset = auto-rotate when crowded)
+    labelrotation: Number,   // x-label angle in deg (magnitude used; labels always hang below the axis; unset = auto-rotate when crowded)
     legend: null,            // show the legend (default on): boolean | { show?, position?, title?, font?, titlefont? }
     legendposition: '',      // '' auto | 'top' | 'bottom' | 'left' | 'right' (or legend.position)
     labels: true,            // value labels: on bars, % on slices, the value above every line/area/scatter point (set false to hide)

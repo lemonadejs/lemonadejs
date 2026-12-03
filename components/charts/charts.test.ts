@@ -2374,4 +2374,23 @@ describe('components/charts — series options, trendlines and axes', () => {
         h = t(Chart, { type: 'radar', categories: ['A', 'B', 'C'], series: [{ data: [1, 2, 3], type: 'line' }] });
         expect(h.query('.lm-chart-radar-area')!.getAttribute('data-nofill')).toBe('true');
     });
+
+    it('negative labelrotation hangs labels below the x-axis identically to positive', () => {
+        const cfg = {
+            type: 'bar' as const,
+            categories: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+            series: [{ name: 'Orders', data: [10, 20, 15, 25, 18, 30, 22] }],
+        };
+        h = t(Chart, { ...cfg, labelrotation: 45 });
+        const posAxisStyle = styleN(h.query('.lm-chart-xaxis')!);
+        const posPlotStyle = styleN(h.query('.lm-chart-plotblock')!);
+        h.unmount();
+
+        h = t(Chart, { ...cfg, labelrotation: -45 });
+        const negAxisStyle = styleN(h.query('.lm-chart-xaxis')!);
+        const negPlotStyle = styleN(h.query('.lm-chart-plotblock')!);
+        expect(negAxisStyle).toContain('--lm-cat-angle:-45deg');
+        expect(negAxisStyle).toBe(posAxisStyle);
+        expect(negPlotStyle).toBe(posPlotStyle);
+    });
 });
