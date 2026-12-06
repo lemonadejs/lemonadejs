@@ -194,9 +194,19 @@
     border-top-color: var(--lm-chart-ygrid-forced, transparent);
 }
 
+/* untitled cartesian charts keep top clearance for the top tick + data labels */
+.lm-chart[data-noheader='true']:not([data-spark='true']) .lm-chart-plotblock:not([data-orient='h']) {
+    padding-top: 16px;
+    box-sizing: border-box;
+}
+
 /* secondary (right) axis: tick labels only, aligned to the primary gridlines */
 .lm-chart-plot[data-right='true'] {
-    padding-right: 40px;
+    padding-right: var(--lm-chart-gutter-r, 40px);
+}
+
+.lm-chart-plot[data-right='true'] .lm-chart-grid {
+    right: var(--lm-chart-gutter-r, 40px);
 }
 
 .lm-chart-grid-right {
@@ -204,7 +214,7 @@
     top: 0;
     bottom: 0;
     right: 0;
-    width: 38px;
+    width: calc(var(--lm-chart-gutter-r, 40px) - 2px);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -473,11 +483,11 @@
    tick labels — the category/time row below must mirror it, or the label
    slots run wider than the column slots and drift right (pareto, combo) */
 .lm-chart-plot[data-right='true'] + .lm-chart-xaxis {
-    padding-right: 40px;
+    padding-right: var(--lm-chart-gutter-r, 40px);
 }
 
 .lm-chart-plot[data-right='true'] + .lm-chart-xtime {
-    margin-right: 40px;
+    margin-right: var(--lm-chart-gutter-r, 40px);
 }
 
 .lm-chart-cat {
@@ -494,11 +504,25 @@
     font-weight: var(--lm-chart-xlabels-weight, normal);
 }
 
-/* unrotated: clip + ellipsis when a label is too wide */
-.lm-chart-xaxis:not([data-rotate='true']) .lm-chart-cat {
+/* unrotated: clip + ellipsis only when not wrapping or stepped */
+.lm-chart-xaxis:not([data-rotate='true']):not([data-wrap='true']):not([data-step='true']) .lm-chart-cat {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+/* multi-line clean word wrap on spaces when labels exceed slot width */
+.lm-chart-xaxis[data-wrap='true'] .lm-chart-cat {
+    white-space: normal;
+    overflow: visible;
+    line-height: 1.2;
+    padding: 0 2px;
+}
+
+/* stepped horizontal labels (explicit labelrotation: 0): never clip shown labels */
+.lm-chart-xaxis[data-step='true'] .lm-chart-cat {
+    white-space: nowrap;
+    overflow: visible;
 }
 
 /* rotated: anchor each label's RIGHT END at the column centre, angle down-left */
@@ -776,15 +800,15 @@
     inset: 0 var(--lm-chart-pad-r) 0 var(--lm-chart-gutter);
 }
 
-/* right (y2) axis on scatter/bubble: its 40px gutter, like the bars' */
+/* right (y2) axis on scatter/bubble: its gutter, like the bars' */
 .lm-chart-plot[data-right='true'] .lm-chart-scatterbox,
 .lm-chart[data-type='scatter'] .lm-chart-plot[data-right='true'] .lm-chart-grid,
 .lm-chart[data-type='bubble'] .lm-chart-plot[data-right='true'] .lm-chart-grid {
-    right: 40px;
+    right: var(--lm-chart-gutter-r, 40px);
 }
 
 .lm-chart-plot[data-right='true'] + .lm-chart-xvalues {
-    padding-right: 40px;
+    padding-right: var(--lm-chart-gutter-r, 40px);
 }
 
 .lm-chart[data-type='scatter'] .lm-chart-xvalues,
@@ -980,7 +1004,7 @@
 }
 
 .lm-chart-plot[data-right='true'] .lm-chart-refs {
-    right: 40px;
+    right: var(--lm-chart-gutter-r, 40px);
 }
 
 .lm-chart-plot[data-orient='h'] .lm-chart-refs {
@@ -1849,7 +1873,7 @@
 }
 
 .lm-chart-nav-inner[data-right='true'] {
-    margin-right: 40px;
+    margin-right: var(--lm-chart-gutter-r, 40px);
 }
 
 .lm-chart-nav-svg {
