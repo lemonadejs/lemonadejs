@@ -349,6 +349,54 @@ export const sector = (start: number, end: number, rOut: number, rIn: number): s
         `L ${f(ix1)} ${f(iy1)} A ${f(rIn)} ${f(rIn)} 0 ${large} 1 ${f(ix2)} ${f(iy2)} Z`;
 };
 
+/** Default chart font stack (mirrors --lm-chart-font in style.css). */
+export const DEFAULT_CHART_FONT = "'Helvetica Neue', Helvetica, Arial, sans-serif";
+
+let measureCanvas: HTMLCanvasElement | null = null;
+const textCtx = (): CanvasRenderingContext2D | null => {
+    if (typeof document === 'undefined' || typeof HTMLCanvasElement === 'undefined') return null;
+    // Skip jsdom's unmocked getContext stub so unit tests stay warning-free
+    // and deterministic, while still honouring test spies on getContext.
+    if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent)
+        && Function.prototype.toString.call(HTMLCanvasElement.prototype.getContext).includes('implSymbol')) {
+        return null;
+    }
+    try {
+        if (!measureCanvas || measureCanvas.ownerDocument !== document) {
+            measureCanvas = document.createElement('canvas');
+        }
+        return measureCanvas.getContext('2d');
+    } catch {
+        return null;
+    }
+};
+
+/**
+ * Measure rendered width of `text` in `font` via Canvas 2D measureText;
+ * falls back to a deterministic character estimate when canvas is unavailable
+ * (jsdom without a stub).
+ */
+export const measureTextWidth = (text: string, font: string, fallbackPx: number): number => {
+    if (!text) return 0;
+    const ctx = textCtx();
+    if (ctx && typeof ctx.measureText === 'function') {
+        ctx.font = font;
+        const w = ctx.measureText(text).width;
+        if (Number.isFinite(w) && w > 0) return w;
+    }
+    return text.length * 0.6 * fallbackPx;
+};
+
+/** Maximum measured width across a set of labels (0 for an empty list). */
+export const measureMaxWidth = (labels: string[], font: string, fallbackPx: number): number => {
+    let max = 0;
+    for (const s of labels) {
+        const w = measureTextWidth(s, font, fallbackPx);
+        if (w > max) max = w;
+    }
+    return max;
+};
+
 /** A full annulus at arbitrary radii via even-odd fill of two circles. */
 export const annulus = (rOut: number, rIn: number): string =>
     `M 50 ${f(50 - rOut)} A ${f(rOut)} ${f(rOut)} 0 1 1 50 ${f(50 + rOut)} A ${f(rOut)} ${f(rOut)} 0 1 1 50 ${f(50 - rOut)} Z ` +
