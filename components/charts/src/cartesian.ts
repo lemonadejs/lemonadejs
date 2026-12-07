@@ -870,6 +870,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
                     )}</div>
                     ${refBands}${xGrid}
                     <div class="lm-chart-cols" data-zoom="${zoomable ? 'true' : false}" data-continuous="${continuousX ? 'true' : false}"
+                        data-overlay="${lineOverlay ? 'true' : false}"
                         tabindex="${kbEnabled ? '0' : false}" role="${kbEnabled ? 'application' : false}"
                         aria-label="${kbEnabled ? kbLabel : false}"
                         onkeydown="${kbKey}"

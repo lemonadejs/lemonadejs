@@ -6,6 +6,7 @@
  * deterministic and jsdom-checkable.
  */
 import { describe, it, expect, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { store } from 'lemonadejs';
 import { render as t, verify } from 'lemonadejs/test';
 import Chart, { type ChartSeries } from '@lemonadejs/charts';
@@ -87,6 +88,20 @@ describe('components/charts', () => {
         handle = t(Chart, { type: 'bar', categories: ['A', 'B'], series, yaxis: { labels: false } });
         expect(handle.query('.lm-chart-grid-right')).not.toBeNull();
         expect(handle.query('.lm-chart-xaxis')).not.toBeNull();
+    });
+
+    it('combo: bar value labels paint above the line overlay with a halo (#61)', () => {
+        handle = t(Chart, { type: 'bar', categories: ['A', 'B'], labels: true, series: [
+            { name: 'a', data: [82, 95] }, { name: 'b', type: 'line', data: [88, 92] }] });
+        expect(handle.query('.lm-chart-cols')!.getAttribute('data-overlay')).toBe('true');
+        expect(handle.query('.lm-chart-cols[data-overlay] .lm-chart-barslot .lm-chart-value')).not.toBeNull();
+        handle.unmount();
+        // plain bars: no overlay, so the gated rule never applies
+        handle = t(Chart, { type: 'bar', categories: ['A', 'B'], labels: true, series: [{ name: 'a', data: [82, 95] }] });
+        expect(handle.query('.lm-chart-cols')!.getAttribute('data-overlay')).toBeNull();
+        const rule = readFileSync('components/charts/src/style.css', 'utf8')
+            .match(/\.lm-chart-cols\[data-overlay='true'\] \.lm-chart-barslot \.lm-chart-value \{[^}]*\}/);
+        expect(rule?.[0]).toMatch(/z-index: 1;[\s\S]*text-shadow:[^;]*var\(--lm-chart-label-halo, var\(--lm-chart-surface/);
     });
 
     it('axis labels: horizontal bars hide the categories (y) and values (x)', () => {

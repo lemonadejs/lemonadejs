@@ -450,6 +450,15 @@
     margin-top: 3px;
 }
 
+/* combo (bars + line overlay): bar labels paint above the line with a halo
+   in the surface colour, like the Highcharts data-label textOutline */
+.lm-chart-cols[data-overlay='true'] .lm-chart-barslot .lm-chart-value {
+    z-index: 1;
+    text-shadow: 0 0 3px var(--lm-chart-label-halo, var(--lm-chart-surface, #ffffff)),
+        0 0 3px var(--lm-chart-label-halo, var(--lm-chart-surface, #ffffff)),
+        0 0 2px var(--lm-chart-label-halo, var(--lm-chart-surface, #ffffff));
+}
+
 /* stacked labels live centred inside the segment */
 .lm-chart-stack[data-stacked='true'] .lm-chart-bar .lm-chart-value {
     position: static;
