@@ -451,6 +451,42 @@ export const fontPx = (fonts: ChartFonts | null | undefined, key: ChartFontKey, 
     return n > 0 ? n : fallback;
 };
 
+/** The chart's computed font, read once after mount (index.ts): the `em`
+ *  base, the inherited family and the document's `rem` base. */
+export interface ChartFontMetrics {
+    fontSize: number;
+    fontFamily: string;
+    rootFontSize: number;
+}
+
+/** The CSS font shorthand + px size one text element renders with, for
+ *  canvas measurement: the element's own font (falling back to
+ *  `fallbackKey`, as y2labels does to ylabels), else `scale` em of the chart
+ *  font. px, em (of the chart font) and rem (of the document) resolve. */
+export const fontSpec = (
+    fonts: ChartFonts | null | undefined,
+    key: ChartFontKey,
+    fm: ChartFontMetrics,
+    fallbackKey?: ChartFontKey,
+    scale = 0.8,
+    bold = false,
+): { font: string; px: number } => {
+    const f: ChartFont = (fonts && fonts[key]) || {};
+    const fb: ChartFont = (fallbackKey && fonts && fonts[fallbackKey]) || {};
+    const size = f.size != null ? f.size : fb.size;
+    let px = fm.fontSize * scale;
+    const sm = size != null ? String(size).trim().match(/^([\d.]+)\s*(px|em|rem)?$/i) : null;
+    if (sm && parseFloat(sm[1]) > 0) {
+        const n = parseFloat(sm[1]);
+        const u = (sm[2] || '').toLowerCase();
+        px = u === 'em' ? n * fm.fontSize : u === 'rem' ? n * fm.rootFontSize : n;
+    }
+    const family = f.family || fb.family || fm.fontFamily;
+    const isBold = f.bold != null ? f.bold : fb.bold != null ? fb.bold : bold;
+    const italic = f.italic != null ? f.italic : fb.italic != null ? fb.italic : false;
+    return { font: (italic ? 'italic ' : '') + (isBold ? 'bold ' : '') + px + 'px ' + family, px };
+};
+
 /** A reference line drawn across the plot at a value on the y-axis. */
 export interface PlotLine {
     value: number;
@@ -948,6 +984,9 @@ export interface RenderCtx {
      *  lets arcs be true pixel semicircles like Highcharts; NOT a resize
      *  observer, resizing keeps the usual stretched-svg behavior */
     arcAspect: State<number | null>;
+    /** the chart's computed font (null until read, or when it matches the
+     *  defaults): sizes the value-axis gutters from measured tick text */
+    fontMetrics: State<ChartFontMetrics | null>;
     /** live prop reads (called at render time so bindings subscribe) */
     zoom: () => boolean;
     navigator: () => boolean;

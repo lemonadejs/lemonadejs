@@ -154,7 +154,9 @@ bottom one, `yaxis` the left and `y2axis` the right, which falls back to
 the `yaxis` fonts. With `horizontal` the categories are on `yaxis` and
 the values on `xaxis`. `legend: { show: false }` hides the legend, and
 `labels: false` on an axis hides its tick labels and frees their space
-(the gridlines, the title and the scale stay).
+(the gridlines, the title and the scale stay). The left and right value
+axes are as wide as their longest tick label, measured in its font
+(44px and 40px at least: `--lm-chart-gutter` and `--lm-chart-gutter-r`).
 
 `grid` on `xaxis` styles the vertical lines and on `yaxis` the
 horizontal ones: `{ show, color, width, dash }`, with `dash` `'dashed'`,

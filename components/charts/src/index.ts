@@ -228,10 +228,10 @@
 
 import { component, css, html, type View } from 'lemonadejs';
 import {
-    categoryCount, fontsOf, fontVars, isStrokeMarker, markerStroke, gridVars, normalize, radialGridVars, type NormKind, reverseCategories, outline, textOf, type Annotation, type ChartAxis, type ChartLegend, type ChartRAxis, type ChartText, type ChartOptions, type ChartSeries, type Model,
+    categoryCount, fontsOf, fontVars, isStrokeMarker, markerStroke, gridVars, normalize, radialGridVars, type NormKind, reverseCategories, outline, textOf, type Annotation, type ChartAxis, type ChartLegend, type ChartRAxis, type ChartText, type ChartFontMetrics, type ChartOptions, type ChartSeries, type Model,
     type NormPoint, type NormSeries, type PlotBand, type PlotLine, type RenderCtx, type TipRow,
 } from './model';
-import { compact, plain } from './helpers';
+import { compact, DEFAULT_CHART_FONT, docRootFontPx, plain } from './helpers';
 import { bars, boxplotChart, lollipopChart, ohlcChart, rangeChart, waterfallChart } from './cartesian';
 import { funnelChart, gaugeChart, pie, polarareaChart, radarChart, radialbarChart } from './radial';
 import { bulletChart, heatmapChart, packedbubbleChart, pictogramChart, scatterChart, sparkline, treemapChart, treemapGroups, waffleChart, wordcloudChart } from './extras';
@@ -316,7 +316,7 @@ export const Charts = component('charts', {
     onlegendclick: Function, // (key, visible) when a legend entry is toggled
     ondrilldown: Function,   // (key, depth) after descending into a drilldown level
     ondrillup: Function,     // (depth) after climbing back up via the breadcrumb
-}, (props, { state, computed }) => {
+}, (props, { state, computed, onMount }) => {
     /* ----- drilldown: a stack of sub-chart frames the user has drilled into ---- */
     interface DrillFrame { label: string; def: Partial<ChartOptions>; }
     const drillPath = state<DrillFrame[]>([]);
@@ -478,6 +478,24 @@ export const Charts = component('charts', {
     const heatHover = state<{ r: number; c: number } | null>(null);
     /** arc diagram plot aspect (W/H), measured once when the plot attaches */
     const arcAspect = state<number | null>(null);
+    /** the chart's computed font, for the measured value-axis gutters. Read
+     *  once after mount: no prop sets the root font (only page CSS does), so
+     *  neither a prop change nor a resize can change it. Left null (the
+     *  defaults the renderers assume) when it matches them, so a default
+     *  chart does not render twice. */
+    const fontMetrics = state<ChartFontMetrics | null>(null);
+    onMount((node) => {
+        const el = node as HTMLElement;
+        if (!el || !el.isConnected || typeof getComputedStyle !== 'function') return;
+        const cs = getComputedStyle(el);
+        const fm: ChartFontMetrics = {
+            fontSize: parseFloat(cs.fontSize) > 0 ? parseFloat(cs.fontSize) : 16,
+            fontFamily: cs.fontFamily || DEFAULT_CHART_FONT,
+            rootFontSize: docRootFontPx(el.ownerDocument),
+        };
+        const bare = (f: string): string => f.replace(/["'\s]/g, '');
+        if (fm.fontSize !== 16 || fm.rootFontSize !== 16 || bare(fm.fontFamily) !== bare(DEFAULT_CHART_FONT)) fontMetrics.value = fm;
+    });
     // keyboard navigation: the active column index (cartesian plots), or null
     const kb = state<number | null>(null);
     // navigator strip drag: which edge/body is being dragged + the window at grab
@@ -607,7 +625,7 @@ export const Charts = component('charts', {
     /* ----- the render context: what the renderer files need from here ----- */
     const ctx: RenderCtx = {
         fmt, showTip, hideTip, isHidden, fire,
-        hover, hoverCol, kb, zoomRange, zsel, navDrag, heatHover, arcAspect,
+        hover, hoverCol, kb, zoomRange, zsel, navDrag, heatHover, arcAspect, fontMetrics,
         zoom: () => props.zoom.value === true,
         navigator: () => props.navigator.value === true,
         xformat: () => props.xformat.value as ((x: number) => unknown) | undefined,

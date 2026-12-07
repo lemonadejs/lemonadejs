@@ -5,7 +5,7 @@
  * pixel geometry would be a Chrome probe, but heights and slice counts are
  * deterministic and jsdom-checkable.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { store } from 'lemonadejs';
 import { render as t, verify } from 'lemonadejs/test';
@@ -16,6 +16,27 @@ afterEach(() => {
     handle?.unmount();
     handle = null;
 });
+
+// jsdom has no 2D canvas: getContext() logs "not implemented" and returns
+// null, and the charts fall back to a character estimate. Stub it quietly;
+// the measuring tests install their own measureText.
+beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
+afterEach(() => { vi.restoreAllMocks(); });
+
+/** A canvas whose measureText gives `k` em per character at the font's px. */
+const stubMeasure = (k: number): string[] => {
+    const fonts: string[] = [];
+    const ctx = {
+        font: '',
+        measureText(s: string) {
+            fonts.push(this.font);
+            const m = this.font.match(/([\d.]+)px/);
+            return { width: s.length * k * (m ? parseFloat(m[1]) : 16) };
+        },
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    return fonts;
+};
 
 // inline styles apply via the CSSOM → browser-normalized form; canonicalize
 const styleN = (el: Element) =>
@@ -2546,5 +2567,79 @@ describe('components/charts — series options, trendlines and axes', () => {
         h.unmount();
         h = t(Chart, { type: 'radar', categories: ['A', 'B', 'C'], series: [{ data: [1, 2, 3], type: 'line' }] });
         expect(h.query('.lm-chart-radar-area')!.getAttribute('data-nofill')).toBe('true');
+    });
+});
+
+describe('components/charts — measured axis layout', () => {
+    let h: ReturnType<typeof t> | null = null;
+    afterEach(() => { h?.unmount(); h = null; });
+    const gutterOf = (name: string): number | null => {
+        const m = styleN(h!.query('.lm-chart-plotblock')!).match(new RegExp(name + ':(\\d+)px'));
+        return m ? Number(m[1]) : null;
+    };
+
+    it('#56 value-axis gutters widen from the measured tick text (no yaxis.font.size)', () => {
+        stubMeasure(0.664); // 12.8px labels → 8.5px per character
+        h = t(Chart, {
+            type: 'bar', categories: ['Q1', 'Q2'], series: [{ name: 'Revenue', data: [41000.5, 64000.25] }],
+            valueprefix: 'USD ', compact: false, thousands: true, decimals: 1, yaxis: { title: 'Revenue' },
+        });
+        // 'USD 80,000.0': 12 chars * 8.5 = 102px, + 12px off the plot edge
+        expect(gutterOf('--lm-chart-gutter')).toBeGreaterThanOrEqual(112);
+        h.unmount();
+
+        // the secondary (right) axis gets its own measured gutter
+        h = t(Chart, {
+            type: 'bar', categories: ['Q1', 'Q2'],
+            series: [{ name: 'Units', data: [10, 20] }, { name: 'Revenue', type: 'line', axis: 'right', data: [41000.5, 64000.25] }],
+            valueprefix: 'USD ', compact: false, thousands: true, decimals: 1,
+        });
+        expect(gutterOf('--lm-chart-gutter-r')).toBeGreaterThanOrEqual(112);
+        expect(styleN(h.query('.lm-chart-grid')!)).toMatch(/right:1\d\dpx/);
+        h.unmount();
+
+        // short ticks keep the stylesheet's 44px / 40px gutters (no variable written)
+        h = t(Chart, { type: 'bar', categories: ['A', 'B'], series: [{ name: 's', data: [3, 7] }, { name: 'r', type: 'line', axis: 'right', data: [1, 2] }] });
+        expect(gutterOf('--lm-chart-gutter')).toBeNull();
+        expect(gutterOf('--lm-chart-gutter-r')).toBeNull();
+    });
+
+    it('#56 scatter, waterfall and the shared frame measure their ticks too', () => {
+        stubMeasure(0.664);
+        const opts = { valueprefix: 'USD ', compact: false, thousands: true, decimals: 1 };
+        h = t(Chart, { type: 'waterfall', categories: ['a', 'b'], series: [{ name: 'w', data: [40000, 25000] }], ...opts });
+        expect(gutterOf('--lm-chart-gutter')).toBeGreaterThan(44);
+        h.unmount();
+        h = t(Chart, { type: 'scatter', series: [{ name: 's', data: [[1, 40000], [2, 65000]] }], ...opts });
+        expect(gutterOf('--lm-chart-gutter')).toBeGreaterThan(44);
+        h.unmount();
+        h = t(Chart, { type: 'boxplot', categories: ['a'], series: [{ name: 'b', data: [[40000, 50000, 55000, 60000, 65000]] }], ...opts });
+        expect(gutterOf('--lm-chart-gutter')).toBeGreaterThan(44);
+    });
+
+    it('#56 rem tick sizes resolve against the document root, em against the chart font', () => {
+        const prev = document.documentElement.style.fontSize;
+        document.documentElement.style.fontSize = '24px';
+        const fonts = stubMeasure(0.6);
+        try {
+            // html 24px, chart 16px: 1.5rem measures at 36px, not 24px
+            h = t(Chart, {
+                type: 'bar', categories: ['T1', 'T2'], series: [{ name: 'Score', data: [1000, 2000] }],
+                compact: false, valuesuffix: ' pts', yaxis: { font: { size: '1.5rem' } },
+            });
+            expect(fonts.some((f) => f.includes('36px'))).toBe(true);
+            const rem = gutterOf('--lm-chart-gutter')!;
+            expect(rem).toBeGreaterThanOrEqual(180);
+            h.unmount();
+            fonts.length = 0;
+            h = t(Chart, {
+                type: 'bar', categories: ['T1', 'T2'], series: [{ name: 'Score', data: [1000, 2000] }],
+                compact: false, valuesuffix: ' pts', yaxis: { font: { size: '1.5em' } },
+            });
+            expect(fonts.some((f) => f.includes('24px'))).toBe(true);
+            expect(gutterOf('--lm-chart-gutter')!).toBeLessThan(rem);
+        } finally {
+            document.documentElement.style.fontSize = prev;
+        }
     });
 });

@@ -353,3 +353,44 @@ export const sector = (start: number, end: number, rOut: number, rIn: number): s
 export const annulus = (rOut: number, rIn: number): string =>
     `M 50 ${f(50 - rOut)} A ${f(rOut)} ${f(rOut)} 0 1 1 50 ${f(50 + rOut)} A ${f(rOut)} ${f(rOut)} 0 1 1 50 ${f(50 - rOut)} Z ` +
     `M 50 ${f(50 - rIn)} A ${f(rIn)} ${f(rIn)} 0 1 0 50 ${f(50 + rIn)} A ${f(rIn)} ${f(rIn)} 0 1 0 50 ${f(50 - rIn)} Z`;
+
+/* ----- text measurement (value-axis gutters) ----- */
+
+/** The default chart font stack (mirrors --lm-chart-font in style.css). */
+export const DEFAULT_CHART_FONT = "'Helvetica Neue', Helvetica, Arial, sans-serif";
+
+let measureCanvas: HTMLCanvasElement | null = null;
+const textCtx = (): CanvasRenderingContext2D | null => {
+    if (typeof document === 'undefined') return null;
+    try {
+        if (!measureCanvas || measureCanvas.ownerDocument !== document) measureCanvas = document.createElement('canvas');
+        return measureCanvas.getContext('2d') || null;
+    } catch {
+        return null; // no 2D canvas (SSR, jsdom without the canvas package)
+    }
+};
+
+/** Rendered width of `text` in a CSS `font`, via Canvas measureText; without a
+ *  2D canvas, a character estimate (0.6em per character at `px`). */
+export const measureTextWidth = (text: string, font: string, px: number): number => {
+    if (!text) return 0;
+    const ctx = textCtx();
+    if (ctx) {
+        ctx.font = font;
+        const w = ctx.measureText(text).width;
+        if (Number.isFinite(w) && w > 0) return w;
+    }
+    return text.length * 0.6 * px;
+};
+
+/** The widest of a set of labels (0 for none). */
+export const measureMaxWidth = (labels: string[], font: string, px: number): number =>
+    labels.reduce((max, s) => Math.max(max, measureTextWidth(s, font, px)), 0);
+
+/** The document root's font size in px (the `rem` base); 16 when unknown. */
+export const docRootFontPx = (doc?: Document | null): number => {
+    const d = doc || (typeof document !== 'undefined' ? document : null);
+    const fs = d && d.documentElement && typeof getComputedStyle === 'function'
+        ? parseFloat(getComputedStyle(d.documentElement).fontSize) : NaN;
+    return fs > 0 ? fs : 16;
+};
