@@ -170,7 +170,7 @@ export const arcChart = (m: Model, ctx: RenderCtx): View => {
     const rPx = (i: number): number => 4 + Math.sqrt((nodes[i].in + nodes[i].out) / peak) * 14;
 
     // arcs: thin ellipse strokes (hairline px widths via non-scaling-stroke,
-    // slightly thicker for heavier links). Heights follow the Highcharts
+    // slightly thicker for heavier links). Heights follow the usual
     // arc-diagram rule — PER ARC, radius = min(half-span, room above the
     // baseline) in PIXELS: true semicircles while they fit, flattened only
     // when a wide span would hit the top. The stretched viewBox needs the

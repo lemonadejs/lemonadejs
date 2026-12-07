@@ -2096,7 +2096,7 @@ describe('components/charts', () => {
         expect(Math.min(...hiddenBarRight.map(parseTick))).toBeLessThanOrEqual(4000);
         handle.unmount();
 
-        // percent stackedbar + same-axis non-bar series: raw values on the 0..100% scale, like Highcharts
+        // percent stackedbar + same-axis non-bar series: raw values on the 0..100% scale
         handle = t(Chart, {
             type: 'stackedbar',
             stackmode: 'percent',

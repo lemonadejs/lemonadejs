@@ -527,7 +527,7 @@ export interface Annotation {
  *   - classic    : calm, balanced BI palette (the classic 10-color scheme)
  *   - category10 : D3 schemeCategory10 — the familiar web palette
  *   - material   : Material Design 500s — bright, high-saturation
- *   - focus      : hero + neutrals (the Highcharts pie-demo scheme): the
+ *   - focus      : hero + neutrals (a highlight scheme): the
  *                  first slot is the series blue, the rest a cool-gray
  *                  ramp — emphasises the leading slice/series. Best with
  *                  data sorted descending.
@@ -981,7 +981,7 @@ export interface RenderCtx {
     /** heatmap row/col cross-highlight */
     heatHover: State<{ r: number; c: number } | null>;
     /** arc diagram: plot W/H measured once at attach (null until known) —
-     *  lets arcs be true pixel semicircles like Highcharts; NOT a resize
+     *  lets arcs be true pixel semicircles; NOT a resize
      *  observer, resizing keeps the usual stretched-svg behavior */
     arcAspect: State<number | null>;
     /** the chart's computed font (null until read, or when it matches the

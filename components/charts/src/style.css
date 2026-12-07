@@ -1,7 +1,7 @@
 /* <Chart /> — all layout is CSS so the chart is responsive with no JS. */
 
 .lm-chart {
-    /* Typography mirrors the Highcharts defaults: the Helvetica Neue stack
+    /* Typography defaults: the Helvetica Neue stack
        on a 1rem base, with every text size in em so the whole chart scales
        from --lm-chart-font-size (title 1.2em bold, labels 0.8em, data
        labels 0.7em bold). */
@@ -15,7 +15,7 @@
     /* Framing colours read the shared template tokens but KEEP their
        original value as the fallback, so the chart looks identical with no
        global stylesheet and only re-themes (incl. dark mode) when one is
-       present. The fallbacks are the Highcharts framing values: #333333
+       present. The fallbacks are the framing values: #333333
        labels/axis, #666666 secondary text, #e6e6e6 gridlines. The tooltip
        pill stays dark on purpose (it's a good look). */
     --lm-chart-grid: var(--lm-border-color-light, #e6e6e6);
@@ -33,7 +33,7 @@
     --lm-chart-down: #dc2626;
     --lm-chart-total: #6b7280; /* waterfall total bars */
     /* plot gutters: room for the y ticks on the left, breathing room on
-       the right (Highcharts spacingRight) so the last column doesn't sit
+       the right (right spacing) so the last column doesn't sit
        flush against the container edge */
     --lm-chart-gutter: 44px;
     --lm-chart-pad-r: 10px;
@@ -360,7 +360,7 @@
 }
 
 /* the per-column plot box; bars are absolutely positioned from a baseline.
-   The 20% side padding is the Highcharts groupPadding (0.2): the group of
+   The 20% side padding is the group padding (0.2): the group of
    bars occupies the middle 60% of the category slot. */
 .lm-chart-stack {
     position: relative;
@@ -387,8 +387,8 @@
 }
 
 .lm-chart-bar {
-    /* 10% each side of the slot = Highcharts pointPadding (0.1); with the
-       stack's 20% groupPadding a single series bar is 48% of its category */
+    /* 10% each side of the slot = the point padding (0.1); with the
+       stack's 20% group padding a single series bar is 48% of its category */
     position: absolute;
     left: 10%;
     right: 10%;
@@ -427,7 +427,7 @@
 }
 
 /* grouped bar labels sit just outside the bar (above positives, below negatives);
-   Highcharts data-label type: 0.7em bold in the label colour */
+   Data-label type: 0.7em bold in the label colour */
 .lm-chart-value {
     position: absolute;
     left: -12px;
@@ -451,7 +451,7 @@
 }
 
 /* combo (bars + line overlay): bar labels paint above the line with a halo
-   in the surface colour, like the Highcharts data-label textOutline */
+   in the surface colour */
 .lm-chart-cols[data-overlay='true'] .lm-chart-barslot .lm-chart-value {
     z-index: 1;
     text-shadow: 0 0 3px var(--lm-chart-label-halo, var(--lm-chart-surface, #ffffff)),
@@ -2272,7 +2272,7 @@ button.lm-chart-crumb:hover {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    /* Highcharts legend type: 0.8em bold */
+    /* legend type: 0.8em bold */
     font-size: var(--lm-chart-legend-size, 0.8em);
     font-weight: var(--lm-chart-legend-weight, bold);
     color: var(--lm-chart-legend-color, var(--lm-chart-text));
@@ -2869,7 +2869,7 @@ button.lm-chart-crumb:hover {
 
 /* ---- packed bubble ---- */
 
-/* Highcharts style: translucent fill + solid series-colour border; the
+/* translucent fill + solid series-colour border; the
    colour/border come inline, the opacity treatment lives here */
 .lm-chart-pack {
     stroke-width: 0.5;

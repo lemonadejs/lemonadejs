@@ -41,7 +41,7 @@ export const scatterChart = (m: Model, ctx: RenderCtx): View => {
     // pad the extents 5% so edge points sit INSIDE the plot instead of
     // half-clipped on the axis line — including past zero: a point at an
     // exact 0 boundary must not sit half outside the grid, so the axis
-    // grows a tick below/above the data when needed (Highcharts padding)
+    // grows a tick below/above the data when needed (axis padding)
     const pad = (min: number, max: number): [number, number] => {
         const p = (max - min || 1) * 0.05;
         return [min - p, max + p];
@@ -85,7 +85,7 @@ export const scatterChart = (m: Model, ctx: RenderCtx): View => {
         bubble && zmax > 0 ? 3 + Math.sqrt(z / zmax) * 15 : (s && s.markersize != null ? s.markersize : 4.5);
 
     // marker shape: explicit per-series `marker` wins; unset cycles the
-    // Highcharts symbol order per series so multi-series scatters stay
+    // a fixed symbol order per series so multi-series scatters stay
     // tellable apart in print/grayscale too. Bubbles are always circles.
     const CYCLE = ['circle', 'diamond', 'square', 'triangle'];
     const shapeOf = (s: NormSeries): string =>

@@ -113,7 +113,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
 
     // population pyramid (`mirror`, horizontal only): series[0] grows
     // leftward — negate its values here and read ABSOLUTE numbers in every
-    // tick/label/tooltip via the local fmt below (the Highcharts recipe,
+    // tick/label/tooltip via the local fmt below (the usual recipe,
     // minus making the user supply negative data themselves)
     const mirror = mz.mirror && mz.horizontal && mz.series.length >= 2;
     const m: Model = mirror
@@ -253,7 +253,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
     };
 
     // a short plot: ticks closer than their labels need are thinned, the
-    // gridlines with them, to the Highcharts spacing (tickPixelInterval:
+    // gridlines with them, to a pixel spacing (about
     // one per 72px up the value axis, 100px across a horizontal one)
     const tickFont = fontSpec(m.fonts, horizontal ? 'xlabels' : 'ylabels', ctx.fontMetrics.value || DEFAULT_FONT_METRICS);
     const crowded = (t: number[], len: number): boolean => {
@@ -313,7 +313,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
             }
             if (!Number.isFinite(dmin)) { dmin = 0; dmax = 0; }
             // bars (and area fills) anchor at zero; a pure LINE set floats
-            // on its data range instead (Highcharts startOnTick behaviour),
+            // on its data range instead (start-on-tick behaviour),
             // so a 30–60 series fills the plot with no dead band below it
             if (!(sset.length && sset.every((s) => s.type === 'line'))) {
                 dmin = Math.min(dmin, 0);
@@ -386,7 +386,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
         : null;
     const scaleOf = (s: NormSeries): Scale => (s.axis === 'right' && secondary ? secondary : primary);
     // a non-bar series on a percent-stacked axis plots its raw values on the
-    // 0..100% scale, like Highcharts (a % target line)
+    // 0..100% scale (a % target line)
     const ticks = primary.ticks;
     const baseV = primary.baseV;
 
@@ -697,8 +697,8 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
 
     // category labels. Without a plot size: every k-th label past 18, and
     // auto-rotated past 8 categories. With it, measured against the column
-    // width, like Highcharts: flat while the widest fits; wrapped (2 lines)
-    // when a column is wider than 80px (autoRotationLimit); else angled 45°,
+    // width: flat while the widest fits; wrapped (2 lines)
+    // when a column is wider than 80px; else angled 45°,
     // and only every k-th label when even angled ones would touch. An
     // explicit labelrotation keeps its angle (0: never rotated). A negative
     // angle slants the other way (start-anchored), still below the axis.
@@ -1110,7 +1110,7 @@ export const waterfallChart = (m: Model, ctx: RenderCtx): View => {
             </div>
         </div>`;
     });
-    // Highcharts-style connectors: a dashed line from each bar's end level
+    // connectors: a dashed line from each bar's end level
     // across to the next bar (the running-total handoff)
     const links = steps.slice(0, -1).map((s, i) => html`<div class="lm-chart-wf-link"
         style="${css({

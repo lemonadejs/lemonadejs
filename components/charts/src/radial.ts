@@ -123,7 +123,7 @@ export const radarChart = (m: Model, ctx: RenderCtx): View => {
         return html`<span class="lm-chart-radar-label" style="${css({ left: x.toFixed(2) + '%', top: y.toFixed(2) + '%' })}"
             >${m.categories[i] != null ? m.categories[i] : ''}</span>`;
     }) : [];
-    // ring values up the 12-o'clock spoke (Highcharts yAxis labels):
+    // ring values up the 12-o'clock spoke (the radial axis labels):
     // raxis.ticks decides, else they come with the chart's value labels
     const showTicks = ra.ticks != null ? ra.ticks : m.labels;
     const tickLabels = showTicks
@@ -142,8 +142,8 @@ export const radarChart = (m: Model, ctx: RenderCtx): View => {
 
 /* ----- radial bar (concentric progress rings; each point = one ring) ----- */
 export const radialbarChart = (m: Model, ctx: RenderCtx): View => {
-    // MULTI-SERIES: stacked polar columns (the Highcharts "Winter Olympic
-    // medals" look) — one ring per category, series segments stacked along
+    // MULTI-SERIES: stacked polar columns:
+    // one ring per category, series segments stacked along
     // a shared 0..360° value axis, category names at the ring start and
     // value tick labels around the outside.
     if (m.series.length > 1) {
@@ -550,7 +550,7 @@ export const pie = (m: Model, ctx: RenderCtx): View => {
             }
             // ring segments: real ring paths with rounded corners — the
             // radius comes from `borderradius` (default a subtle 1.5 units,
-            // Highcharts-like; crank it up for the fully-round pill look).
+            // by default; crank it up for the fully-round pill look).
             // A small angular gap separates the segments.
             if (disc) return common(wedge(sl.start, sl.end, r.rOut));
             const a0 = sl.start + 0.4;
@@ -560,7 +560,7 @@ export const pie = (m: Model, ctx: RenderCtx): View => {
     });
 
     // Labels as fixed-px HTML overlays (consistent across pie sizes, unlike
-    // SVG <text> which scales with the viewBox). Highcharts-pie style:
+    // SVG <text> which scales with the viewBox). Callout style:
     // EVERY labelled slice of the OUTER ring gets its NAME outside on an
     // elbow connector; big-enough slices of every ring also carry a
     // percentage CHIP at the ring's mid-radius whose colours invert against

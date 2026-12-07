@@ -660,7 +660,7 @@ export const Charts = component('charts', {
             // pictogram rows carry their own labels; the WAFFLE variant needs
             // the category legend (its colours aren't labelled anywhere else)
             || (m.type === 'pictogram' && !m.waffle)
-            // pie slice names live on the callout labels (Highcharts-style);
+            // pie slice names live on the callout labels;
             // the legend only shows when labels are off or a position is
             // explicitly requested (it would duplicate the callouts)
             || (m.type === 'pie' && m.labels && !m.legendposition)

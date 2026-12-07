@@ -5,7 +5,7 @@
    lanes sit in the host's rows, outside the component's element */
 .lm-gantt,
 .lm-gantt-lane {
-    /* Typography + framing follow the chart's Highcharts standards:
+    /* Typography + framing follow the chart's standards:
        Helvetica Neue stack on a 1rem base, em-scaled labels (0.8em axis,
        0.7em bold data labels), #333/#666 text, #e6e6e6 rules. Colours
        read the shared template tokens with those values as fallbacks so
