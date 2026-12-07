@@ -5,7 +5,7 @@
  * pixel geometry would be a Chrome probe, but heights and slice counts are
  * deterministic and jsdom-checkable.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { store } from 'lemonadejs';
 import { render as t, verify } from 'lemonadejs/test';
 import Chart, { type ChartSeries } from '@lemonadejs/charts';
@@ -2373,5 +2373,188 @@ describe('components/charts — series options, trendlines and axes', () => {
         h.unmount();
         h = t(Chart, { type: 'radar', categories: ['A', 'B', 'C'], series: [{ data: [1, 2, 3], type: 'line' }] });
         expect(h.query('.lm-chart-radar-area')!.getAttribute('data-nofill')).toBe('true');
+    });
+
+    it('value-axis gutter widens from measured tick text even without yaxis.font.size', () => {
+        // jsdom has no 2D canvas: stub measureText to return 8.5px per character
+        const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+            font: '',
+            measureText: (s: string) => ({ width: s.length * 8.5 }),
+        } as unknown as CanvasRenderingContext2D);
+        try {
+            h = t(Chart, {
+                type: 'bar',
+                categories: ['Q1', 'Q2'],
+                series: [{ name: 'Revenue', data: [41000.5, 64000.25] }],
+                valueprefix: 'USD ',
+                compact: false,
+                thousands: true,
+                decimals: 1,
+                yaxis: { title: 'Revenue' },
+            });
+            const st = styleN(h.query('.lm-chart-plotblock')!);
+            const m = st.match(/--lm-chart-gutter:(\d+)px/);
+            expect(m).not.toBeNull();
+            // 'USD 80,000.0' (12 chars * 8.5 = 102px) + 12px padding = 114px
+            expect(Number(m![1])).toBeGreaterThanOrEqual(112);
+            h.unmount();
+
+            // secondary right axis widens --lm-chart-gutter-r from measured right ticks too
+            h = t(Chart, {
+                type: 'bar',
+                categories: ['Q1', 'Q2'],
+                series: [
+                    { name: 'Units', type: 'bar', data: [10, 20] },
+                    { name: 'Revenue', type: 'line', axis: 'right', data: [41000.5, 64000.25] },
+                ],
+                valueprefix: 'USD ',
+                compact: false,
+                thousands: true,
+                decimals: 1,
+            });
+            const st2 = styleN(h.query('.lm-chart-plotblock')!);
+            const mr = st2.match(/--lm-chart-gutter-r:(\d+)px/);
+            expect(mr).not.toBeNull();
+            expect(Number(mr![1])).toBeGreaterThanOrEqual(112);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    it('value-axis gutter resolves rem from document root and em from chart font', () => {
+        const prevRootSize = document.documentElement.style.fontSize;
+        document.documentElement.style.fontSize = '24px';
+        const fonts: string[] = [];
+        const ctxStub = {
+            font: '',
+            measureText(s: string) {
+                fonts.push(this.font);
+                const m = this.font.match(/(\d+(?:\.\d+)?)px/);
+                const px = m ? parseFloat(m[1]) : 16;
+                return { width: s.length * px * 0.6 };
+            },
+        };
+        const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctxStub as unknown as CanvasRenderingContext2D);
+        try {
+            // html root = 24px, chart base = 16px → 1.5rem must measure at 36px, not 24px
+            h = t(Chart, {
+                type: 'bar',
+                categories: ['T1', 'T2'],
+                series: [{ name: 'Score', data: [1000, 2000] }],
+                compact: false,
+                valuesuffix: ' pts',
+                yaxis: { font: { size: '1.5rem' } },
+            });
+            const remGutter = Number(styleN(h.query('.lm-chart-plotblock')!).match(/--lm-chart-gutter:(\d+)px/)![1]);
+            expect(fonts.some((f) => f.includes('36px'))).toBe(true);
+            expect(remGutter).toBeGreaterThanOrEqual(180);
+            h.unmount();
+
+            // 1.5em stays relative to the chart's 16px base → 24px
+            fonts.length = 0;
+            h = t(Chart, {
+                type: 'bar',
+                categories: ['T1', 'T2'],
+                series: [{ name: 'Score', data: [1000, 2000] }],
+                compact: false,
+                valuesuffix: ' pts',
+                yaxis: { font: { size: '1.5em' } },
+            });
+            const emGutter = Number(styleN(h.query('.lm-chart-plotblock')!).match(/--lm-chart-gutter:(\d+)px/)![1]);
+            expect(fonts.some((f) => f.includes('24px'))).toBe(true);
+            expect(emGutter).toBeLessThan(remGutter);
+        } finally {
+            document.documentElement.style.fontSize = prevRootSize;
+            spy.mockRestore();
+        }
+    });
+
+    it('horizontal bars measure --lm-ycats-w beyond 150px when wide enough and keep ytitle outside plotcol', () => {
+        // jsdom has no layout or 2D canvas: stub clientWidth=640 and measureText=7px/char
+        const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+            font: '',
+            measureText: (s: string) => ({ width: s.length * 7 }),
+        } as unknown as CanvasRenderingContext2D);
+        const wDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+        const hDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 640 });
+        Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 240 });
+        try {
+            h = t(Chart, {
+                type: 'bar',
+                horizontal: true,
+                categories: ['A fairly long category name number one', 'Short item'],
+                series: [{ name: 'Score', data: [480, 110] }],
+                yaxis: { title: 'Category' },
+            });
+            const pb = h.query('.lm-chart-plotblock')!;
+            const m = styleN(pb).match(/--lm-ycats-w:(\d+)px/);
+            expect(m).not.toBeNull();
+            // 38 chars * 7 = 266px + 12px = 278px, capped at 42% of 640 (~268px), well above the old 150px cap
+            expect(Number(m![1])).toBeGreaterThan(200);
+            // ytitle sits outside .lm-chart-plotcol so xvalues and harea share the exact same left edge
+            const plotcol = h.query('.lm-chart-plotcol');
+            expect(plotcol).not.toBeNull();
+            expect(plotcol!.querySelector('.lm-chart-ytitle')).toBeNull();
+            expect(plotcol!.querySelector('.lm-chart-xvalues')).not.toBeNull();
+            expect(plotcol!.querySelector('.lm-chart-harea')).not.toBeNull();
+        } finally {
+            spy.mockRestore();
+            if (wDesc) Object.defineProperty(HTMLElement.prototype, 'clientWidth', wDesc);
+            else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+            if (hDesc) Object.defineProperty(HTMLElement.prototype, 'clientHeight', hDesc);
+            else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
+        }
+    });
+
+    it('horizontal bars expand the value scale to leave room past the longest bar for its value label', () => {
+        // jsdom has no layout or 2D canvas: stub 390px wide container and 7.5px/char
+        const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+            font: '',
+            measureText: (s: string) => ({ width: s.length * 7.5 }),
+        } as unknown as CanvasRenderingContext2D);
+        const wDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+        const hDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 390 });
+        Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 220 });
+        try {
+            h = t(Chart, {
+                type: 'bar',
+                horizontal: true,
+                categories: ['Alpha', 'Beta', 'Gamma', 'Delta'],
+                series: [{ name: 'Total', data: [904.37, 887.15, 861.90, 12.40] }],
+                valueprefix: '$',
+                compact: false,
+                decimals: 2,
+                labels: true,
+            });
+            const bars = h.queryAll('.lm-chart-bar');
+            const topBarW = parseFloat(styleN(bars[0]).match(/width:([\d.]+)%/)![1]);
+            // Previously hi=1000 put 904.37 at 90.4%, leaving ~30px for a ~53px '$904.37' label.
+            // With headroom on the scale (hi >= 1200), the longest bar stays <= 80% of the plot width.
+            expect(topBarW).toBeLessThanOrEqual(80);
+            h.unmount();
+
+            // When labels are off, the scale is NOT inflated
+            h = t(Chart, {
+                type: 'bar',
+                horizontal: true,
+                categories: ['Alpha', 'Beta'],
+                series: [{ name: 'Total', data: [904.37, 12.40] }],
+                valueprefix: '$',
+                compact: false,
+                decimals: 2,
+                labels: false,
+            });
+            const barsNoLabel = h.queryAll('.lm-chart-bar');
+            const topBarNoLabelW = parseFloat(styleN(barsNoLabel[0]).match(/width:([\d.]+)%/)![1]);
+            expect(topBarNoLabelW).toBeCloseTo(90.437, 1);
+        } finally {
+            spy.mockRestore();
+            if (wDesc) Object.defineProperty(HTMLElement.prototype, 'clientWidth', wDesc);
+            else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+            if (hDesc) Object.defineProperty(HTMLElement.prototype, 'clientHeight', hDesc);
+            else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
+        }
     });
 });

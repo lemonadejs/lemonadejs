@@ -5,7 +5,7 @@
 import { css, html, type View } from 'lemonadejs';
 import { PALETTES, isStrokeMarker, markerStroke, showLabels, type Model, type NormPoint, type NormSeries, type RenderCtx } from './model';
 import { fixedScale, lerpColor, niceExtent, polyPath, smoothPath, squarify, stepPath, textOn } from './helpers';
-import { pointLabel, strokeStyle, trendPath } from './cartesian';
+import { gutterVars, pointLabel, strokeStyle, trendPath } from './cartesian';
 
 /* ----- scatter / bubble (numeric x + y axes) ----- */
 export const scatterChart = (m: Model, ctx: RenderCtx): View => {
@@ -188,15 +188,19 @@ export const scatterChart = (m: Model, ctx: RenderCtx): View => {
         : false;
 
     // the left axis goes when every series is on the right; the right one
-    // (ticks aligned to the gridlines, in a 40px gutter) shows for its series
+    // (ticks aligned to the gridlines) shows for its series
     const leftLabels = m.ylabels && !rightOnly;
     const rightShown = (dual || rightOnly) && m.y2labels;
     const rightTicks = rightOnly ? yTicks : y2Ticks;
+    const gutters = gutterVars(
+        m, ctx, leftLabels, leftLabels ? yTicks.map((t) => ctx.fmt(t)) : [],
+        rightShown, rightShown ? rightTicks.map((t) => ctx.fmt(t)) : [],
+    );
     const rightAxis = rightShown
         ? html`<div class="lm-chart-grid-right">${rightTicks.map(
             (t) => html`<div class="lm-chart-gridline-r"><span class="lm-chart-tick-r">${ctx.fmt(t)}</span></div>`)}</div>`
         : false;
-    return html`<div class="lm-chart-plotblock" style="${leftLabels ? false : css({ '--lm-chart-gutter': 'var(--lm-chart-pad-r)' })}">
+    return html`<div class="lm-chart-plotblock" style="${Object.keys(gutters.vars).length ? css(gutters.vars) : false}">
         <div class="lm-chart-area">
             ${m.ytitle && !rightOnly ? html`<div class="lm-chart-ytitle"><span>${m.ytitle}</span></div>` : false}
             <div class="lm-chart-plotcol">

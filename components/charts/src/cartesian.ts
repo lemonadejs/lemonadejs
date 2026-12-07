@@ -5,13 +5,59 @@
  * boxplot, arearange/columnrange/dumbbell, lollipop.
  */
 import { css, html, type View } from 'lemonadejs';
-import { PALETTES, fillVar, fontPx, isStrokeMarker, markerStroke, outline, showLabels, type Model, type NormKind, type NormPoint, type NormSeries, type RenderCtx } from './model';
-import { fixedScale, lerpColor, niceExtent, niceScale, parseX, polyPath, smoothPath, stepPath, timeTicks } from './helpers';
+import { PALETTES, axisFontSpec, fillVar, fontPx, isStrokeMarker, markerStroke, outline, showLabels, type Model, type NormKind, type NormPoint, type NormSeries, type RenderCtx } from './model';
+import { DEFAULT_CHART_FONT, fixedScale, lerpColor, measureMaxWidth, measureTextWidth, niceExtent, niceScale, parseX, polyPath, smoothPath, stepPath, timeTicks } from './helpers';
 import { fit } from './trend';
 
-/** Hidden y tick labels: shrink the left gutter to the right-hand spacing. */
-export const yGutter = (m: Model): string | false =>
-    m.ylabels ? false : css({ '--lm-chart-gutter': 'var(--lm-chart-pad-r)' });
+const DEFAULT_LEFT_GUTTER = 44;
+const DEFAULT_RIGHT_GUTTER = 40;
+const DEFAULT_PAD_R = 10;
+const TICK_PAD = 12;
+
+export interface GutterLayout {
+    vars: Record<string, string>;
+    left: number;
+    right: number;
+}
+
+/** Compute measured value-axis gutter overrides (--lm-chart-gutter / -r) and
+ *  return the effective numeric left/right px widths once. Leaves the default
+ *  44px/40px CSS tokens untouched when ticks already fit. */
+export const gutterVars = (
+    m: Model,
+    ctx: RenderCtx,
+    leftShown: boolean,
+    leftLabels: string[],
+    rightShown = false,
+    rightLabels: string[] = [],
+): GutterLayout => {
+    const vars: Record<string, string> = {};
+    const box = ctx.metrics.value;
+    const rootSize = box ? box.fontSize : 16;
+    const rootFamily = box ? box.fontFamily : DEFAULT_CHART_FONT;
+    const docRootSize = box ? box.rootFontSize : undefined;
+    let left = leftShown ? DEFAULT_LEFT_GUTTER : DEFAULT_PAD_R;
+    let right = rightShown ? DEFAULT_RIGHT_GUTTER : DEFAULT_PAD_R;
+    if (!leftShown) {
+        vars['--lm-chart-gutter'] = 'var(--lm-chart-pad-r)';
+    } else if (leftLabels.length) {
+        const spec = axisFontSpec(m.fonts, 'ylabels', rootSize, rootFamily, undefined, 0.8, false, docRootSize);
+        const needed = Math.ceil(measureMaxWidth(leftLabels, spec.font, spec.px)) + TICK_PAD;
+        left = Math.max(DEFAULT_LEFT_GUTTER, needed);
+        if (needed > DEFAULT_LEFT_GUTTER || fontPx(m.fonts, 'ylabels', 0) > 0) {
+            vars['--lm-chart-gutter'] = left + 'px';
+        }
+    }
+    if (rightShown && rightLabels.length) {
+        const spec = axisFontSpec(m.fonts, 'y2labels', rootSize, rootFamily, 'ylabels', 0.8, false, docRootSize);
+        const needed = Math.ceil(measureMaxWidth(rightLabels, spec.font, spec.px)) + TICK_PAD;
+        right = Math.max(DEFAULT_RIGHT_GUTTER, needed);
+        if (needed > DEFAULT_RIGHT_GUTTER || fontPx(m.fonts, 'y2labels', 0) > 0) {
+            vars['--lm-chart-gutter-r'] = right + 'px';
+        }
+    }
+    return { vars, left, right };
+};
 
 /** A value label pinned above one point, placed in % like the markers
  *  (line/area/stacked area/scatter; independent of the markers). */
@@ -179,6 +225,23 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
     // continuous x has no evenly-spaced columns → per-marker tooltips, not shared
     const shared = m.tooltip && m.sharedtooltip && !continuousX;
 
+    // Live container metrics & font defaults (null in unstubbed jsdom)
+    const box = ctx.metrics.value;
+    const rootSize = box ? box.fontSize : 16;
+    const rootFamily = box ? box.fontFamily : DEFAULT_CHART_FONT;
+
+    // Horizontal category gutter width depends only on categories + plotW
+    const hYSpec = horizontal ? axisFontSpec(m.fonts, 'ylabels', rootSize, rootFamily) : null;
+    const ycatsW = horizontal && m.ylabels && hYSpec
+        ? Math.min(
+            box && box.plotW > 0 ? Math.max(48, Math.floor(box.plotW * 0.42)) : 150 * (hYSpec.px / 12.8),
+            Math.max(48, Math.ceil(measureMaxWidth(
+                Array.from({ length: n }, (_, i) => (m.categories[i] != null ? String(m.categories[i]) : '')),
+                hYSpec.font, hYSpec.px,
+            )) + 12),
+        )
+        : 0;
+
     // Build a scale for a set of series (one per y-axis); fixedK aligns the
     // secondary axis to the primary's interval count so gridlines line up.
     const buildScale = (sset: NormSeries[], useY: boolean, fixedK: number | null, rev: boolean): Scale => {
@@ -251,6 +314,37 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
         } else {
             const sc = niceScale(dmin, dmax);
             lo = sc.lo; hi = sc.hi; ticks = sc.ticks;
+            // Horizontal unstacked bars place value labels past the bar end:
+            // expand auto bounds when measured label text would reach past the plot edge.
+            if (horizontal && !stacked && box && box.plotW > 0) {
+                const hPlotW = Math.max(40, box.plotW - ycatsW - 10);
+                const valSpec = axisFontSpec(m.fonts, null, rootSize, rootFamily, undefined, 0.7, true);
+                const autoBase = Math.max(lo, Math.min(hi, 0));
+                const curRange = hi - lo || 1;
+                let reqLo = dmin;
+                let reqHi = dmax;
+                for (const s of sset) {
+                    if (!showLabels(s, m)) continue;
+                    for (const p of s.points) {
+                        if (p.gap || p.value === 0) continue;
+                        const lw = Math.min(hPlotW * 0.45, Math.ceil(measureTextWidth(fmt(p.value), valSpec.font, valSpec.px)) + 8);
+                        const upF = (p.value - lo) / curRange;
+                        const posF = rev ? 1 - upF : upF;
+                        const growsRight = (p.value >= autoBase) !== rev;
+                        if (growsRight && posF * hPlotW + lw > hPlotW) {
+                            if (!rev) reqHi = Math.max(reqHi, lo + ((p.value - lo) * hPlotW) / (hPlotW - lw));
+                            else reqLo = Math.min(reqLo, hi - ((hi - p.value) * hPlotW) / (hPlotW - lw));
+                        } else if (!growsRight && posF * hPlotW - lw < 0) {
+                            if (!rev) reqLo = Math.min(reqLo, hi - ((hi - p.value) * hPlotW) / (hPlotW - lw));
+                            else reqHi = Math.max(reqHi, lo + ((p.value - lo) * hPlotW) / (hPlotW - lw));
+                        }
+                    }
+                }
+                if (reqHi > hi || reqLo < lo) {
+                    const adj = niceScale(reqLo, reqHi);
+                    lo = adj.lo; hi = adj.hi; ticks = adj.ticks;
+                }
+            }
         }
         const range = hi - lo || 1;
         const baseV = useLog ? lo : Math.max(lo, Math.min(hi, 0));
@@ -779,61 +873,76 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
         )}</div>`
         : false;
 
+    const fmtTick = (t: number): string => (percent ? Math.round(t) + '%' : fmt(t));
+
     // ---- horizontal orientation: categories on the y-axis, values on x ----
     if (horizontal) {
-        const yK = fontPx(m.fonts, 'ylabels', 12.8) / 12.8;
-        const ycatsW = Math.min(150 * yK, Math.max(48, maxChars * 7.5 * yK + 14));
         const vticks = [...ticks].reverse(); // lo → hi, left to right
         // value tick row of one scale (lo → hi, left to right); the top one
         // is the x2axis (the axis: 'right' series)
         const valueRow = (sc: Scale, top: boolean): View => html`<div class="lm-chart-xvalues"
             data-top="${top ? 'true' : false}">${[...sc.ticks].reverse().map(
-            (t) => html`<div class="lm-chart-xval"><span>${percent ? Math.round(t) + '%' : fmt(t)}</span></div>`)}</div>`;
+            (t) => html`<div class="lm-chart-xval"><span>${fmtTick(t)}</span></div>`)}</div>`;
         // an axis with no visible series is not drawn
         const topScale = topOnly ? primary : dualH ? secondary : null;
         const showBottom = !topOnly;
-        return html`<div class="lm-chart-plotblock" data-orient="h"
-            style="${css({ '--lm-ycats-w': (m.ylabels ? ycatsW : 0) + 'px' })}">
-            ${topScale && m.x2title ? html`<div class="lm-chart-xtitle lm-chart-xtitle-h lm-chart-x2title">${m.x2title}</div>` : false}
-            ${topScale && m.x2labels ? valueRow(topScale, true) : false}
-            <div class="lm-chart-harea">
+        // reserve right padding so the centred rightmost value tick stays inside the chart
+        let padR = 10;
+        if (showBottom && m.xlabels && vticks.length) {
+            const xSpec = axisFontSpec(m.fonts, 'xlabels', rootSize, rootFamily);
+            const lastW = measureTextWidth(fmtTick(vticks[vticks.length - 1]), xSpec.font, xSpec.px);
+            padR = Math.max(padR, Math.ceil(lastW / 2) + 2);
+        }
+        if (topScale && m.x2labels && topScale.ticks.length) {
+            const x2Spec = axisFontSpec(m.fonts, 'x2labels', rootSize, rootFamily, 'xlabels');
+            const lastW = measureTextWidth(fmtTick(topScale.ticks[0]), x2Spec.font, x2Spec.px);
+            padR = Math.max(padR, Math.ceil(lastW / 2) + 2);
+        }
+        const hVars: Record<string, string> = { '--lm-ycats-w': ycatsW + 'px' };
+        if (padR > 10) hVars['--lm-chart-pad-r'] = padR + 'px';
+        return html`<div class="lm-chart-plotblock" data-orient="h" style="${css(hVars)}">
+            <div class="lm-chart-area">
                 ${m.ytitle ? html`<div class="lm-chart-ytitle"><span>${m.ytitle}</span></div>` : false}
-                ${m.ylabels ? html`<div class="lm-chart-ycats" data-reverse="${m.yreverse ? 'true' : false}">${Array.from({ length: n }, (_, i) =>
-                    html`<div class="lm-chart-ycat">${m.categories[i] != null ? m.categories[i] : ''}</div>`)}</div>` : false}
-                <div class="lm-chart-plot" data-orient="h">
-                    <div class="lm-chart-grid" data-orient="h" data-off="${m.gridlines ? false : 'true'}">${vticks.map(
-                        (t) => html`<div class="lm-chart-gridline" data-zero="${Math.abs(t - baseV) < 1e-9 ? 'true' : false}"></div>`,
-                    )}</div>
-                    ${refBands}
-                    <div class="lm-chart-cols" data-orient="h" data-reverse="${m.yreverse ? 'true' : false}">${
-                        Array.from({ length: n }, (_, i) => column(i))
-                    }${trendOverlay}</div>
-                    ${refLines}
+                <div class="lm-chart-plotcol">
+                    ${topScale && m.x2title ? html`<div class="lm-chart-xtitle lm-chart-xtitle-h lm-chart-x2title">${m.x2title}</div>` : false}
+                    ${topScale && m.x2labels ? valueRow(topScale, true) : false}
+                    <div class="lm-chart-harea">
+                        ${m.ylabels ? html`<div class="lm-chart-ycats" data-reverse="${m.yreverse ? 'true' : false}">${Array.from({ length: n }, (_, i) =>
+                            html`<div class="lm-chart-ycat">${m.categories[i] != null ? m.categories[i] : ''}</div>`)}</div>` : false}
+                        <div class="lm-chart-plot" data-orient="h">
+                            <div class="lm-chart-grid" data-orient="h" data-off="${m.gridlines ? false : 'true'}">${vticks.map(
+                                (t) => html`<div class="lm-chart-gridline" data-zero="${Math.abs(t - baseV) < 1e-9 ? 'true' : false}"></div>`,
+                            )}</div>
+                            ${refBands}
+                            <div class="lm-chart-cols" data-orient="h" data-reverse="${m.yreverse ? 'true' : false}">${
+                                Array.from({ length: n }, (_, i) => column(i))
+                            }${trendOverlay}</div>
+                            ${refLines}
+                        </div>
+                    </div>
+                    ${showBottom && m.xlabels ? valueRow(primary, false) : false}
+                    ${showBottom && m.xtitle ? html`<div class="lm-chart-xtitle lm-chart-xtitle-h">${m.xtitle}</div>` : false}
                 </div>
             </div>
-            ${showBottom && m.xlabels ? valueRow(primary, false) : false}
-            ${showBottom && m.xtitle ? html`<div class="lm-chart-xtitle lm-chart-xtitle-h">${m.xtitle}</div>` : false}
         </div>`;
     }
 
-    // a custom y-label size widens the left gutter to fit the longest tick
+    // size left and right value-axis gutters from measured tick text
     // (no left axis when every series is on the right: its gutter collapses)
     const leftLabels = m.ylabels && !rightOnly;
-    const valPx = fontPx(m.fonts, 'ylabels', 0);
-    const gutter = valPx > 0 && leftLabels
-        ? Math.max(44, Math.ceil(Math.max(...ticks.map((t) => (percent ? Math.round(t) + '%' : fmt(t)).length)) * 0.6 * valPx) + 12)
-        : 0;
-    return html`<div class="lm-chart-plotblock" style="${gutter ? css({ '--lm-chart-gutter': gutter + 'px' })
-        : leftLabels ? false : css({ '--lm-chart-gutter': 'var(--lm-chart-pad-r)' })}">
+    const gutters = gutterVars(
+        m, ctx, leftLabels, leftLabels ? ticks.map(fmtTick) : [],
+        !!(rightScale && rightGap), rightScale && rightGap ? rightScale.ticks.map(fmtTick) : [],
+    );
+    return html`<div class="lm-chart-plotblock" style="${Object.keys(gutters.vars).length ? css(gutters.vars) : false}">
         <div class="lm-chart-area">
             ${m.ytitle && !rightOnly ? html`<div class="lm-chart-ytitle"><span>${m.ytitle}</span></div>` : false}
             <div class="lm-chart-plotcol">
                 <div class="lm-chart-plot" data-right="${rightGap ? 'true' : false}">
-                    <div class="lm-chart-grid" data-off="${m.gridlines ? false : 'true'}"
-                        style="${rightGap ? css({ right: 40 }) : false}">${ticks.map(
+                    <div class="lm-chart-grid" data-off="${m.gridlines ? false : 'true'}">${ticks.map(
                         (t) => html`<div class="lm-chart-gridline"
                             data-zero="${Math.abs(t - baseV) < 1e-9 ? 'true' : false}">${
-                            leftLabels ? html`<span class="lm-chart-tick">${percent ? Math.round(t) + '%' : fmt(t)}</span>` : false
+                            leftLabels ? html`<span class="lm-chart-tick">${fmtTick(t)}</span>` : false
                         }</div>`,
                     )}</div>
                     ${refBands}${xGrid}
@@ -934,7 +1043,8 @@ export const waterfallChart = (m: Model, ctx: RenderCtx): View => {
             left: ((((m.xreverse ? n - 2 - i : i) + 0.74) / n) * 100).toFixed(2) + '%',
             width: ((0.52 / n) * 100).toFixed(2) + '%',
         })}"></div>`);
-    return html`<div class="lm-chart-plotblock" style="${yGutter(m)}">
+    const wfGutters = gutterVars(m, ctx, m.ylabels, m.ylabels ? sc.ticks.map((t) => ctx.fmt(t)) : []);
+    return html`<div class="lm-chart-plotblock" style="${Object.keys(wfGutters.vars).length ? css(wfGutters.vars) : false}">
         <div class="lm-chart-area">
             ${m.ytitle ? html`<div class="lm-chart-ytitle"><span>${m.ytitle}</span></div>` : false}
             <div class="lm-chart-plotcol">
@@ -959,7 +1069,8 @@ const cartesianFrame = (m: Model, ticksDesc: number[], n: number, colMark: (i: n
     const labelStep = Math.ceil(n / 18) || 1;
     const cats = Array.from({ length: n }, (_, i) =>
         html`<div class="lm-chart-cat"><span class="lm-chart-cat-label">${i % labelStep === 0 && m.categories[i] != null ? m.categories[i] : ''}</span></div>`);
-    return html`<div class="lm-chart-plotblock" style="${yGutter(m)}">
+    const fGutters = gutterVars(m, ctx, m.ylabels, m.ylabels ? ticksDesc.map((t) => ctx.fmt(t)) : []);
+    return html`<div class="lm-chart-plotblock" style="${Object.keys(fGutters.vars).length ? css(fGutters.vars) : false}">
         <div class="lm-chart-area">
             ${m.ytitle ? html`<div class="lm-chart-ytitle"><span>${m.ytitle}</span></div>` : false}
             <div class="lm-chart-plotcol">

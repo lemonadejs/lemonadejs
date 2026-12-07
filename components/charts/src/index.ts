@@ -228,10 +228,10 @@
 
 import { component, css, html, type View } from 'lemonadejs';
 import {
-    categoryCount, fontsOf, fontVars, isStrokeMarker, markerStroke, gridVars, normalize, radialGridVars, type NormKind, reverseCategories, outline, textOf, type Annotation, type ChartAxis, type ChartLegend, type ChartRAxis, type ChartText, type ChartOptions, type ChartSeries, type Model,
+    categoryCount, docRootFontPx, fontsOf, fontVars, isStrokeMarker, markerStroke, gridVars, normalize, radialGridVars, type ChartMetrics, type NormKind, reverseCategories, outline, textOf, type Annotation, type ChartAxis, type ChartLegend, type ChartRAxis, type ChartText, type ChartOptions, type ChartSeries, type Model,
     type NormPoint, type NormSeries, type PlotBand, type PlotLine, type RenderCtx, type TipRow,
 } from './model';
-import { compact, plain } from './helpers';
+import { compact, DEFAULT_CHART_FONT, plain } from './helpers';
 import { bars, boxplotChart, lollipopChart, ohlcChart, rangeChart, waterfallChart } from './cartesian';
 import { funnelChart, gaugeChart, pie, polarareaChart, radarChart, radialbarChart } from './radial';
 import { bulletChart, heatmapChart, packedbubbleChart, pictogramChart, scatterChart, sparkline, treemapChart, treemapGroups, waffleChart, wordcloudChart } from './extras';
@@ -316,7 +316,7 @@ export const Charts = component('charts', {
     onlegendclick: Function, // (key, visible) when a legend entry is toggled
     ondrilldown: Function,   // (key, depth) after descending into a drilldown level
     ondrillup: Function,     // (depth) after climbing back up via the breadcrumb
-}, (props, { state, computed }) => {
+}, (props, { state, computed, onMount, onUnmount }) => {
     /* ----- drilldown: a stack of sub-chart frames the user has drilled into ---- */
     interface DrillFrame { label: string; def: Partial<ChartOptions>; }
     const drillPath = state<DrillFrame[]>([]);
@@ -478,6 +478,54 @@ export const Charts = component('charts', {
     const heatHover = state<{ r: number; c: number } | null>(null);
     /** arc diagram plot aspect (W/H), measured once when the plot attaches */
     const arcAspect = state<number | null>(null);
+    /** live container size and computed font for text-measured layout */
+    const metrics = state<ChartMetrics | null>(null);
+    let resizeObserver: ResizeObserver | null = null;
+    const readMetrics = (el: HTMLElement): ChartMetrics | null => {
+        const w = el.clientWidth;
+        const h = el.clientHeight;
+        if (w <= 0 && h <= 0) return null;
+        const cs = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
+        const fs = cs ? parseFloat(cs.fontSize) : NaN;
+        const fontSize = Number.isFinite(fs) && fs > 0 ? fs : 16;
+        const rootFontSize = docRootFontPx(el.ownerDocument);
+        const fontFamily = (cs && cs.fontFamily) || DEFAULT_CHART_FONT;
+        const plot = el.querySelector('.lm-chart-plot') as HTMLElement | null;
+        const harea = el.querySelector('.lm-chart-harea') as HTMLElement | null;
+        const plotW = harea && harea.clientWidth > 0 ? harea.clientWidth
+            : plot && plot.clientWidth > 0 ? plot.clientWidth : w;
+        const plotH = plot && plot.clientHeight > 0 ? plot.clientHeight : h;
+        return { w, h, plotW, plotH, fontSize, rootFontSize, fontFamily };
+    };
+    const metricsChanged = (a: ChartMetrics | null, b: ChartMetrics): boolean => !a
+        || Math.abs(a.w - b.w) > 1 || Math.abs(a.h - b.h) > 1
+        || Math.abs(a.plotW - b.plotW) > 1 || Math.abs(a.plotH - b.plotH) > 1
+        || Math.abs(a.fontSize - b.fontSize) > 0.1
+        || Math.abs(a.rootFontSize - b.rootFontSize) > 0.1
+        || a.fontFamily !== b.fontFamily;
+    const syncMetrics = (el: HTMLElement): void => {
+        const m1 = readMetrics(el);
+        if (!m1 || !metricsChanged(metrics.peek(), m1)) return;
+        metrics.value = m1;
+        // StateImpl.set flushes synchronously: if the measured render changed
+        // plot dimensions (e.g. rotated category labels shrank .lm-chart-plot
+        // or a wider horizontal category gutter narrowed .lm-chart-harea),
+        // re-read once before paint so ticks and line/bar geometry match.
+        const m2 = readMetrics(el);
+        if (m2 && metricsChanged(m1, m2)) metrics.value = m2;
+    };
+    onMount((node) => {
+        const el = node as HTMLElement;
+        syncMetrics(el);
+        if (typeof ResizeObserver !== 'undefined') {
+            resizeObserver = new ResizeObserver(() => syncMetrics(el));
+            resizeObserver.observe(el);
+        }
+    });
+    onUnmount(() => {
+        resizeObserver?.disconnect();
+        resizeObserver = null;
+    });
     // keyboard navigation: the active column index (cartesian plots), or null
     const kb = state<number | null>(null);
     // navigator strip drag: which edge/body is being dragged + the window at grab
@@ -607,7 +655,7 @@ export const Charts = component('charts', {
     /* ----- the render context: what the renderer files need from here ----- */
     const ctx: RenderCtx = {
         fmt, showTip, hideTip, isHidden, fire,
-        hover, hoverCol, kb, zoomRange, zsel, navDrag, heatHover, arcAspect,
+        hover, hoverCol, kb, zoomRange, zsel, navDrag, heatHover, arcAspect, metrics,
         zoom: () => props.zoom.value === true,
         navigator: () => props.navigator.value === true,
         xformat: () => props.xformat.value as ((x: number) => unknown) | undefined,
@@ -827,6 +875,7 @@ export const Charts = component('charts', {
     };
     return html`<div class="lm-chart" data-type="${() => model.value.type}"
         data-spark="${() => (props.sparkline.value ? 'true' : false)}"
+        data-noheader="${() => (!props.sparkline.value && !((model.value.title || model.value.subtitle) && model.value.titleposition !== 'bottom') ? 'true' : false)}"
         role="figure" aria-label="${() => describeChart(model.value)}"
         data-animate="${() => (props.animate.value === false ? false : 'true')}"
         data-xcatgrid="${() => (grid.value.xcat ? 'true' : false)}"
