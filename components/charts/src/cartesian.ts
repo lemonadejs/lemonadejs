@@ -6,7 +6,7 @@
  */
 import { css, html, type View } from 'lemonadejs';
 import { PALETTES, fillVar, fontPx, fontSpec, isStrokeMarker, markerStroke, outline, showLabels, type Model, type NormKind, type NormPoint, type NormSeries, type RenderCtx } from './model';
-import { DEFAULT_CHART_FONT, fixedScale, lerpColor, measureMaxWidth, niceExtent, niceScale, parseX, polyPath, smoothPath, stepPath, timeTicks } from './helpers';
+import { DEFAULT_CHART_FONT, fixedScale, lerpColor, measureMaxWidth, measureTextWidth, niceExtent, niceScale, parseX, polyPath, smoothPath, stepPath, timeTicks } from './helpers';
 import { fit } from './trend';
 
 /** What the renderers assume until the chart font is read (index.ts). */
@@ -212,7 +212,43 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
 
     // Build a scale for a set of series (one per y-axis); fixedK aligns the
     // secondary axis to the primary's interval count so gridlines line up.
-    const buildScale = (sset: NormSeries[], useY: boolean, fixedK: number | null, rev: boolean): Scale => {
+    // horizontal bars carry their value label past the bar end: with the
+    // plot width known, the scale leaves room for it (widths in px)
+    const valueFont = ((): { font: string; px: number } => {
+        const fm = ctx.fontMetrics.value || DEFAULT_FONT_METRICS;
+        return { font: 'bold ' + fm.fontSize * 0.7 + 'px ' + fm.fontFamily, px: fm.fontSize * 0.7 };
+    })();
+    const labelRoom = (sset: NormSeries[], lo: number, hi: number, rev: boolean, plotW: number): [number, number] => {
+        let reqLo = Infinity;
+        let reqHi = -Infinity;
+        const base = Math.max(lo, Math.min(hi, 0));
+        for (const s of sset) {
+            if (!showLabels(s, m)) continue;
+            for (const p of s.points) {
+                if (p.gap || p.value === 0) continue;
+                // the label + its 4px margin + 2px (at most 45% of the plot); on
+                // the right it may also use the plot's 10px right padding, on
+                // the left the category labels sit right against the plot
+                const growsRight = (p.value >= base) !== rev;
+                const tw = Math.ceil(measureTextWidth(fmt(p.value), valueFont.font, valueFont.px)) + 6;
+                const lw = Math.min(plotW * 0.45, growsRight ? tw - 10 : tw);
+                if (lw <= 0) continue;
+                const up = (p.value - lo) / (hi - lo || 1);
+                const pos = (rev ? 1 - up : up) * plotW;
+                // the bound on the label's side moves out until the label fits
+                const far = lo + ((p.value - lo) * plotW) / (plotW - lw);
+                const near = hi - ((hi - p.value) * plotW) / (plotW - lw);
+                if (growsRight && pos + lw > plotW) {
+                    if (!rev) reqHi = Math.max(reqHi, far); else reqLo = Math.min(reqLo, near);
+                } else if (!growsRight && pos - lw < 0) {
+                    if (!rev) reqLo = Math.min(reqLo, near); else reqHi = Math.max(reqHi, far);
+                }
+            }
+        }
+        return [reqLo, reqHi];
+    };
+
+    const buildScale = (sset: NormSeries[], useY: boolean, fixedK: number | null, rev: boolean, plotW = 0): Scale => {
         let dmin = 0;
         let dmax = 0;
         const setBars = stacked ? sset.filter((s) => s.type === 'bar') : [];
@@ -298,7 +334,11 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
             const sc = niceExtent(dmin, dmax, 4);
             lo = sc.lo; hi = sc.hi; ticks = [...sc.ticks].reverse();
         } else {
-            const sc = niceScale(dmin, dmax);
+            let sc = niceScale(dmin, dmax);
+            if (horizontal && !stacked && plotW > 0) {
+                const [reqLo, reqHi] = labelRoom(sset, sc.lo, sc.hi, rev, plotW);
+                if (reqLo < sc.lo || reqHi > sc.hi) sc = niceScale(Math.min(dmin, reqLo), Math.max(dmax, reqHi));
+            }
             lo = sc.lo; hi = sc.hi; ticks = sc.ticks;
         }
         const range = hi - lo || 1;
@@ -315,7 +355,12 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
     };
 
     const primarySet = dualH || (hasRight && !stackedArea) ? vis.filter((s) => s.axis !== 'right') : vis;
-    const primary = buildScale(primarySet, true, null, valueReverse);
+    const box = ctx.plotSize();
+    const primary = buildScale(primarySet, true, null, valueReverse, horizontal && box ? box.w : 0);
+    // the value-label room depends on the plot width: re-render when it moves the scale
+    if (horizontal && !stacked && vis.some((s) => showLabels(s, m))) {
+        ctx.fit((w) => { const sc = buildScale(primarySet, true, null, valueReverse, w); return sc.lo + ':' + sc.hi; });
+    }
     const secondary = hasRight || dualH
         ? buildScale(vis.filter((s) => s.axis === 'right'), false, primary.ticks.length - 1, horizontal ? m.x2reverse : m.y2reverse)
         : null;

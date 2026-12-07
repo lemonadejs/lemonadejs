@@ -44,6 +44,9 @@ const App: Component = () => html`<div style="padding:20px;display:flex;flex-dir
     <div id="c-hlong-title" style="height:240px"><${Chart} type="bar" horizontal animate="${false}" yaxis="${{ title: 'Category' }}"
         categories="${['A fairly long category name number one', 'A fairly long category name number two', 'Short item']}"
         series="${[{ name: 'Score', data: [480, 310, 125] }]}" /></div>
+    <div id="c-hlabels" style="height:220px;width:390px"><${Chart} type="bar" horizontal labels animate="${false}"
+        valuesuffix="pts" thousands compact="${false}" categories="${['Alpha', 'Beta', 'Gamma', 'Delta']}"
+        series="${[{ name: 'Points', data: [9105, 8802, 8604, 401] }]}" /></div>
 </div>`;
 
 const mouse = (el: Element, type: string, x: number, y: number): void =>
@@ -150,6 +153,12 @@ const run = async (): Promise<void> => {
         log(id + ': value ticks on their gridlines', lines.length > 0 && lines.length === vals.length && off <= 1.5,
             { ticks: vals.length, lines: lines.length, maxOffset: +off.toFixed(1) });
     }
+
+    // 9. horizontal bar value labels stay inside the chart (#58)
+    const hlC = document.getElementById('c-hlabels')!;
+    const hlRight = r(hlC.querySelector('.lm-chart')).right;
+    const hlOut = [...hlC.querySelectorAll('.lm-chart-value')].filter((v) => r(v).right > hlRight + 0.5).map((v) => v.textContent);
+    log('horizontal value labels inside the chart', hlOut.length === 0, { outside: hlOut });
 
     const pre = document.createElement('pre');
     pre.id = 'lm-probe';

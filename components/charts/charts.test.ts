@@ -8,7 +8,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { store } from 'lemonadejs';
-import { render as t, verify } from 'lemonadejs/test';
+import { render as t, setRect, verify } from 'lemonadejs/test';
 import Chart, { type ChartSeries } from '@lemonadejs/charts';
 
 let handle: ReturnType<typeof t> | null = null;
@@ -2572,7 +2572,25 @@ describe('components/charts — series options, trendlines and axes', () => {
 
 describe('components/charts — measured axis layout', () => {
     let h: ReturnType<typeof t> | null = null;
-    afterEach(() => { h?.unmount(); h = null; });
+    afterEach(() => { h?.unmount(); h = null; vi.unstubAllGlobals(); });
+
+    /** jsdom has no ResizeObserver or layout: a stand-in that reports the
+     *  plot (.lm-chart-cols) at a given size when fired */
+    class FakeRO {
+        static last: FakeRO | null = null;
+        disconnected = false;
+        constructor(readonly cb: () => void) { FakeRO.last = this; }
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void { this.disconnected = true; }
+    }
+    const withLayout = (): void => { FakeRO.last = null; vi.stubGlobal('ResizeObserver', FakeRO); };
+    const resize = async (w: number, hh: number): Promise<void> => {
+        setRect(h!.query('.lm-chart-cols')!, { width: w, height: hh });
+        FakeRO.last!.cb();
+        await Promise.resolve();
+    };
+    const barW = (i: number): number => parseFloat(styleN(h!.queryAll('.lm-chart-bar')[i]).match(/width:([\d.]+)%/)![1]);
     const gutterOf = (name: string): number | null => {
         const m = styleN(h!.query('.lm-chart-plotblock')!).match(new RegExp(name + ':(\\d+)px'));
         return m ? Number(m[1]) : null;
@@ -2657,5 +2675,36 @@ describe('components/charts — measured axis layout', () => {
         // 'Alpha' = 5 * 0.55 * 12.8 = 35.2px → 36 + 14
         expect(st).toContain('--lm-ycats-w:50px');
         expect(st).toMatch(/--lm-ytitle-w:\d+px/);
+    });
+    it('#58 horizontal bars leave room past the longest bar for its value label', async () => {
+        stubMeasure(0.6); // '9,105pts' at 11.2px bold ≈ 54px
+        withLayout();
+        const opts = { type: 'bar', horizontal: true, categories: ['Alpha', 'Beta', 'Gamma', 'Delta'],
+            series: [{ name: 'Points', data: [9105, 8802, 8604, 401] }], valuesuffix: 'pts', thousands: true, compact: false };
+        h = t(Chart, { ...opts, labels: true });
+        expect(barW(0)).toBeCloseTo(91.05, 1); // no plot size yet: the data scale (0..10,000)
+        await resize(336, 124);
+        // 9,105 at 91% of 336px leaves 30px: the scale widens until the label fits
+        expect(barW(0)).toBeLessThan(80);
+        expect(h.queryAll('.lm-chart-xval').pop()!.textContent).toBe('12,000pts');
+        await resize(1200, 124); // a wide plot has the room: back to the data scale
+        expect(barW(0)).toBeCloseTo(91.05, 1);
+        h.unmount();
+
+        // no value labels: the scale is never widened
+        withLayout();
+        h = t(Chart, { ...opts, labels: false });
+        await resize(336, 124);
+        expect(barW(0)).toBeCloseTo(91.05, 1);
+    });
+
+    it('the plot-size observer disconnects on unmount', () => {
+        withLayout();
+        h = t(Chart, { type: 'bar', horizontal: true, labels: true, categories: ['A'], series: [{ name: 's', data: [1] }] });
+        const ro = FakeRO.last!;
+        expect(ro.disconnected).toBe(false);
+        h.unmount();
+        h = null;
+        expect(ro.disconnected).toBe(true);
     });
 });

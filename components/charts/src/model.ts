@@ -987,6 +987,13 @@ export interface RenderCtx {
     /** the chart's computed font (null until read, or when it matches the
      *  defaults): sizes the value-axis gutters from measured tick text */
     fontMetrics: State<ChartFontMetrics | null>;
+    /** the bars plot's px size (null without layout: jsdom, SSR, not yet
+     *  measured); reading it subscribes to the re-renders fit() asks for */
+    plotSize: () => { w: number; h: number } | null;
+    /** register what this render derives from the plot size (a pure key of
+     *  w, h; w = h = 0 means no size): a resize re-renders the chart only
+     *  when the key changes */
+    fit: (key: (w: number, h: number) => string) => void;
     /** live prop reads (called at render time so bindings subscribe) */
     zoom: () => boolean;
     navigator: () => boolean;

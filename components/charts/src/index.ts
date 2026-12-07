@@ -316,7 +316,7 @@ export const Charts = component('charts', {
     onlegendclick: Function, // (key, visible) when a legend entry is toggled
     ondrilldown: Function,   // (key, depth) after descending into a drilldown level
     ondrillup: Function,     // (depth) after climbing back up via the breadcrumb
-}, (props, { state, computed, onMount }) => {
+}, (props, { state, computed, onMount, onUnmount }) => {
     /* ----- drilldown: a stack of sub-chart frames the user has drilled into ---- */
     interface DrillFrame { label: string; def: Partial<ChartOptions>; }
     const drillPath = state<DrillFrame[]>([]);
@@ -496,6 +496,42 @@ export const Charts = component('charts', {
         const bare = (f: string): string => f.replace(/["'\s]/g, '');
         if (fm.fontSize !== 16 || fm.rootFontSize !== 16 || bare(fm.fontFamily) !== bare(DEFAULT_CHART_FONT)) fontMetrics.value = fm;
     });
+    /** The plot's px size, for the layouts that depend on it. A renderer
+     *  that reads it registers what it derives from it (ctx.fit); a
+     *  ResizeObserver on the chart re-measures the plot, and the chart
+     *  re-renders only when that derived answer changes, not on every px.
+     *  No ResizeObserver (jsdom, SSR): no size, the size-free layout. */
+    const plot = { w: 0, h: 0 };
+    const plotRev = state(0);
+    let fitKey: ((w: number, h: number) => string) | null = null;
+    let fitAt = '';
+    let fitQueued = false;
+    let chartEl: HTMLElement | null = null;
+    let observer: ResizeObserver | null = null;
+    const settle = (): void => {
+        // a re-render can move the plot edges itself (gutters, label rows):
+        // re-measure until the answer holds (bounded, so it cannot oscillate)
+        for (let i = 0; i < 3 && fitKey && chartEl; i++) {
+            const cols = chartEl.querySelector('.lm-chart-cols');
+            if (!cols) return;
+            const r = cols.getBoundingClientRect();
+            plot.w = r.width;
+            plot.h = r.height;
+            if (fitKey(plot.w, plot.h) === fitAt) return;
+            plotRev.value++;
+        }
+    };
+    onMount((node) => {
+        if (typeof ResizeObserver === 'undefined') return;
+        chartEl = node as HTMLElement;
+        observer = new ResizeObserver(settle);
+        observer.observe(chartEl);
+    });
+    onUnmount(() => {
+        observer?.disconnect();
+        observer = null;
+        chartEl = null;
+    });
     // keyboard navigation: the active column index (cartesian plots), or null
     const kb = state<number | null>(null);
     // navigator strip drag: which edge/body is being dragged + the window at grab
@@ -626,6 +662,17 @@ export const Charts = component('charts', {
     const ctx: RenderCtx = {
         fmt, showTip, hideTip, isHidden, fire,
         hover, hoverCol, kb, zoomRange, zsel, navDrag, heatHover, arcAspect, fontMetrics,
+        plotSize: () => (plotRev.value >= 0 && plot.w > 0 && plot.h > 0 ? { w: plot.w, h: plot.h } : null),
+        fit: (key) => {
+            fitKey = key;
+            fitAt = key(plot.w, plot.h);
+            // a prop change can resize the plot without resizing the chart:
+            // check once the new render is in the DOM
+            if (observer && !fitQueued) {
+                fitQueued = true;
+                queueMicrotask(() => { fitQueued = false; settle(); });
+            }
+        },
         zoom: () => props.zoom.value === true,
         navigator: () => props.navigator.value === true,
         xformat: () => props.xformat.value as ((x: number) => unknown) | undefined,
@@ -860,6 +907,7 @@ export const Charts = component('charts', {
             : false;
     }}${() => {
         const m = model.value;
+        fitKey = null; // the renderer below registers its own, if any
         if (props.sparkline.value) return hasData(m) ? sparkline(m, ctx) : empty();
         const t = m.type;
         const flip = flipsCategories(m);
