@@ -284,7 +284,7 @@ export const Charts = component('charts', {
     tooltip: true,           // styled hover tooltip following the cursor
     sharedtooltip: true,     // bar/stacked: hover a column → all series + crosshair
     animate: true,           // CSS entrance/update animation (reduced-motion aware)
-    stackmode: 'normal',     // stackedbar only: 'normal' | 'percent' (100%-stacked)
+    stackmode: 'normal',     // stackedbar only: 'normal' | 'percent' (100%-stacked; non-bar series cannot share a percent axis and are omitted with a warning)
     innerradius: 0,          // pie: donut hole as a fraction (0–0.9) or percent (10–90); ring thickness = radius × (1 − innerradius)
     borderradius: null,      // corner rounding: donut segment corners / heatmap cells; default = subtle per-type value
     ymin: Number,            // bar/stacked: force the y-axis lower bound (auto if unset)
@@ -625,8 +625,8 @@ export const Charts = component('charts', {
         // pure bars; a continuous x (line-only datetime/linear) flips its
         // positions there and must keep its data order (p.x vs index)
         const vis = m.series.filter((s) => !isHidden(s.name));
-        const horizontalBars = m.horizontal && (m.type === 'stackedbar' || vis.every((s) => s.type === 'bar'));
-        const continuousX = (m.xtype === 'datetime' || m.xtype === 'linear') && m.type !== 'stackedbar'
+        const horizontalBars = m.horizontal && vis.every((s) => s.type === 'bar');
+        const continuousX = (m.xtype === 'datetime' || m.xtype === 'linear')
             && vis.some((s) => s.type !== 'bar') && vis.every((s) => s.type !== 'bar');
         return !horizontalBars && !continuousX;
     };

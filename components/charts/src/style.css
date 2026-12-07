@@ -372,8 +372,9 @@
     box-sizing: border-box;
 }
 
-/* stacked: one slot (bars centred + absolute within) */
-.lm-chart-stack[data-stacked='true'] {
+/* stacked: one slot (bars centred + absolute within); dual-axis stacked bars
+   keep flex so left-axis and right-axis stacks sit side by side */
+.lm-chart-stack[data-stacked='true']:not([data-dual='true']) {
     display: block;
 }
 
@@ -450,8 +451,9 @@
 }
 
 /* stacked labels live centred inside the segment */
-.lm-chart-stack[data-stacked='true'] .lm-chart-value {
+.lm-chart-stack[data-stacked='true'] .lm-chart-bar .lm-chart-value {
     position: static;
+    margin: 0;
     color: #fff;
     font-weight: bold;
     line-height: 1;

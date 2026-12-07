@@ -5,7 +5,7 @@
  * pixel geometry would be a Chrome probe, but heights and slice counts are
  * deterministic and jsdom-checkable.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { store } from 'lemonadejs';
 import { render as t, verify } from 'lemonadejs/test';
 import Chart, { type ChartSeries } from '@lemonadejs/charts';
@@ -1969,6 +1969,154 @@ describe('components/charts', () => {
         expect(handle.queryAll('.lm-chart-tick')[0].textContent).toBe('100%');
         // labels show the share, not the raw value
         expect(handle.queryAll('.lm-chart-value').map((l) => l.textContent)).toEqual(['33%', '67%']);
+    });
+
+    it('stackedbar: honors per-series type: line and axis: right on separate scales', () => {
+        const parseTick = (s: string): number => {
+            const m = s.match(/^(-?[\d.]+)([kMB])?$/);
+            if (!m) return Number(s);
+            const mul = m[2] === 'k' ? 1e3 : m[2] === 'M' ? 1e6 : m[2] === 'B' ? 1e9 : 1;
+            return Number(m[1]) * mul;
+        };
+        handle = t(Chart, {
+            type: 'stackedbar',
+            categories: ['Mon', 'Tue'],
+            ytitle: 'Count',
+            y2title: 'Value',
+            series: [
+                { name: 'A', data: [10, 20] },
+                { name: 'B', data: [5, 5] },
+                { name: 'Value', type: 'line', axis: 'right', data: [4000, 5000] },
+            ],
+        });
+        // only the two bar series stack (2 bars per column, 4 total); Value draws as a line
+        expect(handle.queryAll('.lm-chart-bar').length).toBe(4);
+        expect(handle.queryAll('.lm-chart-line').length).toBe(1);
+        // left axis scales to the stacked bars alone (max stacked = 25), not the line (5000)
+        const leftTicks = handle.queryAll('.lm-chart-tick').map((e) => parseTick(e.textContent!));
+        expect(Math.max(...leftTicks)).toBeGreaterThanOrEqual(25);
+        expect(Math.max(...leftTicks)).toBeLessThan(100);
+        // right axis draws with its own scale covering the line values
+        const rightTicks = handle.queryAll('.lm-chart-tick-r').map((e) => parseTick(e.textContent!));
+        expect(rightTicks.length).toBe(leftTicks.length);
+        expect(Math.max(...rightTicks)).toBeGreaterThanOrEqual(5000);
+        expect(handle.query('.lm-chart-y2title')!.textContent).toBe('Value');
+        // plotted geometry matches each series' own scale:
+        // Tue stack is 20 + 5 on left scale 0..25 → heights 80% and 20%
+        const tueBars = handle.queryAll('.lm-chart-col')[1].querySelectorAll('.lm-chart-bar');
+        expect(styleN(tueBars[0])).toContain('height:80%');
+        expect(styleN(tueBars[1])).toContain('bottom:80%');
+        expect(styleN(tueBars[1])).toContain('height:20%');
+        // Value markers (4000, 5000) plot against right scale 0..5000 → top 20% and 0%
+        const lineMarkers = handle.queryAll('.lm-chart-marker');
+        expect(lineMarkers.length).toBe(2);
+        expect(styleN(lineMarkers[0])).toMatch(/top:20(?:\.00)?%/);
+        expect(styleN(lineMarkers[1])).toMatch(/top:0(?:\.00)?%/);
+        handle.unmount();
+
+        // left-axis line shares the primary scale without adding onto the bar stack
+        handle = t(Chart, {
+            type: 'stackedbar',
+            categories: ['Mon', 'Tue'],
+            series: [
+                { name: 'A', data: [10, 20] },
+                { name: 'B', data: [5, 5] },
+                { name: 'Target', type: 'line', data: [35, 15] },
+            ],
+        });
+        expect(handle.queryAll('.lm-chart-bar').length).toBe(4);
+        expect(handle.queryAll('.lm-chart-line').length).toBe(1);
+        expect(handle.queryAll('.lm-chart-tick-r').length).toBe(0);
+        const sharedMax = Math.max(...handle.queryAll('.lm-chart-tick').map((e) => parseTick(e.textContent!)));
+        expect(sharedMax).toBeGreaterThanOrEqual(35);
+        expect(sharedMax).toBeLessThanOrEqual(45); // not 10+5+35 = 50
+        handle.unmount();
+
+        // percent stackedbar + right-axis line: left shows %, right keeps its own value scale
+        handle = t(Chart, {
+            type: 'stackedbar',
+            stackmode: 'percent',
+            categories: ['Mon', 'Tue'],
+            series: [
+                { name: 'A', data: [10, 20] },
+                { name: 'B', data: [10, 20] },
+                { name: 'Value', type: 'line', axis: 'right', data: [4000, 5000] },
+            ],
+        });
+        expect(handle.queryAll('.lm-chart-tick')[0].textContent).toBe('100%');
+        const pctRight = handle.queryAll('.lm-chart-tick-r').map((e) => e.textContent!);
+        expect(pctRight.every((txt) => !txt.endsWith('%'))).toBe(true);
+        expect(Math.max(...pctRight.map(parseTick))).toBeGreaterThanOrEqual(5000);
+        // hiding both bar series via the legend leaves only the right-axis line on its own value scale without % ticks
+        (handle.queryAll('.lm-chart-legend-item')[0] as HTMLElement).click();
+        (handle.queryAll('.lm-chart-legend-item')[1] as HTMLElement).click();
+        expect(handle.queryAll('.lm-chart-bar').length).toBe(0);
+        expect(handle.queryAll('.lm-chart-line').length).toBe(1);
+        expect(handle.queryAll('.lm-chart-tick').length).toBe(0);
+        const hiddenBarRight = handle.queryAll('.lm-chart-tick-r').map((e) => e.textContent!);
+        expect(hiddenBarRight.length).toBeGreaterThan(0);
+        expect(hiddenBarRight.every((txt) => !txt.endsWith('%'))).toBe(true);
+        expect(Math.max(...hiddenBarRight.map(parseTick))).toBeGreaterThanOrEqual(5000);
+        expect(Math.min(...hiddenBarRight.map(parseTick))).toBeLessThanOrEqual(4000);
+        handle.unmount();
+
+        // percent stackedbar + same-axis non-bar series: omitted with a warning instead of plotting raw values on 0..100%
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            handle = t(Chart, {
+                type: 'stackedbar',
+                stackmode: 'percent',
+                categories: ['Mon', 'Tue'],
+                series: [
+                    { name: 'A', data: [10, 20] },
+                    { name: 'B', data: [10, 20] },
+                    { name: 'Total', type: 'line', data: [4000, 5000] },
+                ],
+            });
+            expect(handle.queryAll('.lm-chart-bar').length).toBe(4);
+            expect(handle.queryAll('.lm-chart-line').length).toBe(0);
+            expect(handle.queryAll('.lm-chart-marker').length).toBe(0);
+            expect(handle.queryAll('.lm-chart-tick')[0].textContent).toBe('100%');
+            expect(warnSpy).toHaveBeenCalledTimes(1);
+            expect(String(warnSpy.mock.calls[0][0])).toContain('Total');
+            // hiding both bar series leaves the line alone on a raw value scale (no % ticks)
+            (handle.queryAll('.lm-chart-legend-item')[0] as HTMLElement).click();
+            (handle.queryAll('.lm-chart-legend-item')[1] as HTMLElement).click();
+            expect(handle.queryAll('.lm-chart-line').length).toBe(1);
+            expect(handle.queryAll('.lm-chart-tick').every((e) => !e.textContent!.endsWith('%'))).toBe(true);
+            handle.unmount();
+        } finally {
+            warnSpy.mockRestore();
+        }
+
+        // vertical stackedbar with bars on both axes: separate scales, side-by-side stacks
+        handle = t(Chart, {
+            type: 'stackedbar',
+            categories: ['Mon', 'Tue'],
+            series: [
+                { name: 'A', data: [10, 20] },
+                { name: 'B', data: [5, 5] },
+                { name: 'R', axis: 'right', data: [4000, 5000] },
+            ],
+        });
+        const dualLeft = handle.queryAll('.lm-chart-tick').map((e) => parseTick(e.textContent!));
+        const dualRight = handle.queryAll('.lm-chart-tick-r').map((e) => parseTick(e.textContent!));
+        expect(Math.max(...dualLeft)).toBeLessThan(100);
+        expect(Math.max(...dualRight)).toBeGreaterThanOrEqual(5000);
+        expect(handle.queryAll('.lm-chart-col')[0].querySelectorAll('.lm-chart-barslot').length).toBe(2);
+        handle.unmount();
+
+        // stackedarea percent with a right-axis series keeps % on its right ticks
+        handle = t(Chart, {
+            type: 'stackedarea',
+            stackmode: 'percent',
+            categories: ['Mon', 'Tue'],
+            series: [
+                { name: 'A', data: [10, 20] },
+                { name: 'B', axis: 'right', data: [30, 40] },
+            ],
+        });
+        expect(handle.queryAll('.lm-chart-tick-r').map((e) => e.textContent)).toEqual(['100%', '75%', '50%', '25%', '0%']);
     });
 
     it('negatives: bars get a zero baseline and grow downward', () => {

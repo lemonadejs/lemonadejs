@@ -290,7 +290,7 @@ state for a two-way live wire. Attribute strings are coerced to the declared typ
 | `tooltip` | boolean | `true` | styled hover tooltip following the cursor |
 | `sharedtooltip` | boolean | `true` | bar/stacked: hover a column → all series + crosshair |
 | `animate` | boolean | `true` | CSS entrance/update animation (reduced-motion aware) |
-| `stackmode` | string | `"normal"` | stackedbar only: 'normal' \| 'percent' (100%-stacked) |
+| `stackmode` | string | `"normal"` | stackedbar only: 'normal' \| 'percent' (100%-stacked; raw non-bar series cannot share a percent axis and are omitted with a console.warn — put them on a separate non-percent axis) |
 | `innerradius` | number | `0` | pie: donut hole as a fraction (0–0.9) or percent (10–90); ring thickness = radius × (1 − innerradius) |
 | `borderradius` | any | — | corner rounding: donut segment corners / heatmap cells; default = subtle per-type value |
 | `ymin` | number | — | bar/stacked: force the y-axis lower bound (auto if unset) |
