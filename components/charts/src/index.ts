@@ -145,9 +145,18 @@
  * labels and `titlefont` its title. The axes are physical: `xaxis` is the
  * bottom one, `yaxis` the left and `y2axis` the right, which falls back to
  * the `yaxis` fonts. With `horizontal` the categories are on `yaxis` and
- * the values on `xaxis`. `legend: { show: false }` hides the legend, and
+ * the values on `xaxis`; the category column fits the longest name, up to
+ * 150px (a longer name wraps to two lines when every name fits in two and
+ * the rows have the height, else it ends in an ellipsis).
+ * `legend: { show: false }` hides the legend, and
  * `labels: false` on an axis hides its tick labels and frees their space
- * (the gridlines, the title and the scale stay).
+ * (the gridlines, the title and the scale stay). The left and right value
+ * axes are as wide as their longest tick label, measured in its font
+ * (44px and 40px at least: `--lm-chart-gutter` and `--lm-chart-gutter-r`).
+ * When a plot is too short (or a horizontal one too narrow) for its tick
+ * labels, the auto scale takes fewer, wider steps, one per 72px up the axis
+ * (100px across); the gridlines go with them and zero stays.
+ * `ymin`/`ymax`/`ystep` keep their ticks.
  *
  * `grid` on `xaxis` styles the vertical lines and on `yaxis` the
  * horizontal ones: `{ show, color, width, dash }`, with `dash` `'dashed'`,
@@ -163,6 +172,15 @@
  * to `yaxis`) on a scale of their own, its ticks aligned to the gridlines.
  * When every visible series is on the right, stacked included, only the
  * right axis is drawn: the left one, its title and its gutter go.
+ *
+ * A vertical `stackedbar` stacks per axis: series on the left axis form
+ * one stack and series on the right another, side by side in each
+ * category, each on its own scale. A series with its own `type`
+ * (`'line'`, `'area'`) is drawn as that type on its axis, not stacked; a
+ * `stackedbar` with such a series is drawn vertically (`horizontal` is
+ * ignored, as in any bar/line combo). With `stackmode: 'percent'` each
+ * axis' stack sums to 100%, so a lone bar series on the right fills its
+ * column.
  *
  * In horizontal bars the `axis: 'right'` series (the secondary axis) get
  * a value axis of their own at the top, configured by `x2axis` (`title`,
@@ -274,17 +292,17 @@ export const Charts = component('charts', {
     gridlines: true,         // show horizontal y-gridlines
     valueprefix: '',         // unit prefix on values (e.g. '$')
     valuesuffix: '',         // unit suffix on values (e.g. ' USD')
-    labelrotation: Number,   // x-label angle in deg (unset = auto-rotate when crowded)
+    labelrotation: Number,   // x-label angle in deg; positive slants down-left, negative down-right, both hang below the axis (unset = fitted to the measured labels: flat when they fit, wrapped to 2 lines in columns wider than 80px, else angled 45°, showing every k-th label when even angled ones would touch; 0 never rotates)
     legend: null,            // show the legend (default on): boolean | { show?, position?, title?, font?, titlefont? }
     legendposition: '',      // '' auto | 'top' | 'bottom' | 'left' | 'right' (or legend.position)
-    labels: true,            // value labels: on bars, % on slices, the value above every line/area/scatter point (set false to hide)
+    labels: true,            // value labels: on bars, % on slices, the value above every line/area/scatter point (set false to hide); on horizontal bars the value scale leaves room for the label past the longest bar
     endlabels: false,        // line: the series name at each line's end instead of the legend
     horizontal: false,       // bar/stacked: horizontal bars (categories on the y-axis)
     mirror: false,           // horizontal bars: population pyramid — series[0] grows leftward, abs labels
     tooltip: true,           // styled hover tooltip following the cursor
     sharedtooltip: true,     // bar/stacked: hover a column → all series + crosshair
     animate: true,           // CSS entrance/update animation (reduced-motion aware)
-    stackmode: 'normal',     // stackedbar only: 'normal' | 'percent' (100%-stacked; non-bar series cannot share a percent axis and are omitted with a warning)
+    stackmode: 'normal',     // stackedbar only: 'normal' | 'percent' (100%-stacked; a line/area series on the same axis plots its raw values on the 0–100% scale, e.g. a % target; put other values on the right axis)
     innerradius: 0,          // pie: donut hole as a fraction (0–0.9) or percent (10–90); ring thickness = radius × (1 − innerradius)
     borderradius: null,      // corner rounding: donut segment corners / heatmap cells; default = subtle per-type value
     ymin: Number,            // bar/stacked: force the y-axis lower bound (auto if unset)

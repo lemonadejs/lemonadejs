@@ -154,15 +154,16 @@ bottom one, `yaxis` the left and `y2axis` the right, which falls back to
 the `yaxis` fonts. With `horizontal` the categories are on `yaxis` and
 the values on `xaxis`; the category column fits the longest name, up to
 150px (a longer name wraps to two lines when every name fits in two and
-the rows have the height, else it ends in an ellipsis). `legend: { show: false }` hides the legend, and
+the rows have the height, else it ends in an ellipsis).
+`legend: { show: false }` hides the legend, and
 `labels: false` on an axis hides its tick labels and frees their space
 (the gridlines, the title and the scale stay). The left and right value
 axes are as wide as their longest tick label, measured in its font
 (44px and 40px at least: `--lm-chart-gutter` and `--lm-chart-gutter-r`).
 When a plot is too short (or a horizontal one too narrow) for its tick
 labels, the auto scale takes fewer, wider steps, one per 72px up the axis
-(100px across), like Highcharts' `tickPixelInterval`; the gridlines go
-with them and zero stays. `ymin`/`ymax`/`ystep` keep their ticks.
+(100px across); the gridlines go with them and zero stays.
+`ymin`/`ymax`/`ystep` keep their ticks.
 
 `grid` on `xaxis` styles the vertical lines and on `yaxis` the
 horizontal ones: `{ show, color, width, dash }`, with `dash` `'dashed'`,
@@ -179,9 +180,9 @@ to `yaxis`) on a scale of their own, its ticks aligned to the gridlines.
 When every visible series is on the right, stacked included, only the
 right axis is drawn: the left one, its title and its gutter go.
 
-A vertical `stackedbar` stacks per axis, like Highcharts: series on the
-left axis form one stack and series on the right another, side by side
-in each category, each on its own scale. A series with its own `type`
+A vertical `stackedbar` stacks per axis: series on the left axis form
+one stack and series on the right another, side by side in each
+category, each on its own scale. A series with its own `type`
 (`'line'`, `'area'`) is drawn as that type on its axis, not stacked; a
 `stackedbar` with such a series is drawn vertically (`horizontal` is
 ignored, as in any bar/line combo). With `stackmode: 'percent'` each
@@ -297,7 +298,7 @@ state for a two-way live wire. Attribute strings are coerced to the declared typ
 | `gridlines` | boolean | `true` | show horizontal y-gridlines |
 | `valueprefix` | string | `''` | unit prefix on values (e.g. '$') |
 | `valuesuffix` | string | `''` | unit suffix on values (e.g. ' USD') |
-| `labelrotation` | number | — | x-label angle in deg; positive slants down-left, negative down-right, both hang below the axis (unset = fitted to the measured labels, like Highcharts: flat when they fit, wrapped to 2 lines in columns wider than 80px, else angled 45°, showing every k-th label when even angled ones would touch; 0 never rotates) |
+| `labelrotation` | number | — | x-label angle in deg; positive slants down-left, negative down-right, both hang below the axis (unset = fitted to the measured labels: flat when they fit, wrapped to 2 lines in columns wider than 80px, else angled 45°, showing every k-th label when even angled ones would touch; 0 never rotates) |
 | `legend` | any | — | show the legend (default on): boolean \| { show?, position?, title?, font?, titlefont? } |
 | `legendposition` | string | `''` | '' auto \| 'top' \| 'bottom' \| 'left' \| 'right' (or legend.position) |
 | `labels` | boolean | `true` | value labels: on bars, % on slices, the value above every line/area/scatter point (set false to hide); on horizontal bars the value scale leaves room for the label past the longest bar |
