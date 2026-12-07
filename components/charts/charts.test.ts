@@ -2791,4 +2791,23 @@ describe('components/charts — measured axis layout', () => {
         await resize(346, 140);
         expect(Number(styleN(h.query('.lm-chart-plotblock')!).match(/--lm-chart-gutter:(\d+)px/)![1])).toBeGreaterThan(100);
     });
+    it('#57 long horizontal category names wrap to two lines when every row has the room', async () => {
+        stubMeasure(0.45); // 5.8px per character: the long names break into two lines of 142px
+        withLayout();
+        const long = ['A fairly long category name number one', 'A fairly long category name number two', 'Short item'];
+        h = t(Chart, { type: 'bar', horizontal: true, categories: long, series: [{ name: 'S', data: [480, 310, 125] }] });
+        const wrap = (): string | null => h!.query('.lm-chart-ycats')!.getAttribute('data-wrap');
+        expect(wrap()).toBeNull(); // no plot size: one line, ellipsis
+        await resize(490, 144); // 48px rows: two lines fit
+        expect(wrap()).toBe('true');
+        await resize(490, 60); // 20px rows: back to one line
+        expect(wrap()).toBeNull();
+        h.unmount();
+
+        // a name that needs three lines: one line for all, with an ellipsis
+        withLayout();
+        h = t(Chart, { type: 'bar', horizontal: true, categories: [long[0] + ' with even more words in it', 'b'], series: [{ name: 'S', data: [2, 1] }] });
+        await resize(490, 144);
+        expect(wrap()).toBeNull();
+    });
 });

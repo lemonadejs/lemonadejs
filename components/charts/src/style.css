@@ -788,6 +788,12 @@
     text-overflow: ellipsis;
 }
 
+/* every name fits in two lines and the rows have the room (bars()): wrap */
+.lm-chart-ycats[data-wrap='true'] .lm-chart-ycat {
+    white-space: normal;
+    line-height: 1.2;
+}
+
 /* the y-axis title beside the categories: pinned to --lm-ytitle-w, which
    the value rows and the x title are offset by too */
 .lm-chart-harea > .lm-chart-ytitle {

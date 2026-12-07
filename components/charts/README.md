@@ -153,7 +153,8 @@ labels and `titlefont` its title. The axes are physical: `xaxis` is the
 bottom one, `yaxis` the left and `y2axis` the right, which falls back to
 the `yaxis` fonts. With `horizontal` the categories are on `yaxis` and
 the values on `xaxis`; the category column fits the longest name, up to
-150px (a longer name ends in an ellipsis). `legend: { show: false }` hides the legend, and
+150px (a longer name wraps to two lines when every name fits in two and
+the rows have the height, else it ends in an ellipsis). `legend: { show: false }` hides the legend, and
 `labels: false` on an axis hides its tick labels and frees their space
 (the gridlines, the title and the scale stay). The left and right value
 axes are as wide as their longest tick label, measured in its font

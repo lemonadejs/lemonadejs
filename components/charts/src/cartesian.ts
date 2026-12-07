@@ -742,12 +742,35 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
     const xaxisStyle = rotate
         ? css({ '--lm-cat-angle': -angle + 'deg', minHeight: cat.height })
         : false;
+    // horizontal bars: the category column fits the longest name, measured
+    // (it is held at this width, the value rows are offset by it). A longer
+    // name ends in an ellipsis, or wraps when every name fits in two lines
+    // and each row has the height for two.
+    const ySpec = fontSpec(m.fonts, 'ylabels', ctx.fontMetrics.value || DEFAULT_FONT_METRICS);
+    const ycatsW = horizontal ? Math.min(150 * (ySpec.px / 12.8), Math.max(48, Math.ceil(measureMaxWidth(catNames, ySpec.font, ySpec.px)) + 14)) : 0;
+    const ycatWrap = (h: number): boolean => {
+        if (!horizontal || !(h > 0) || !n || h / n < ySpec.px * 2.4 + 4) return false;
+        const room = ycatsW - 8;
+        const width = (t: string): number => measureTextWidth(t, ySpec.font, ySpec.px);
+        const lines = (c: string): number => {
+            let count = 1;
+            let line = '';
+            for (const word of c.split(/\s+/).filter(Boolean)) {
+                if (width(word) > room) return Infinity;
+                const next = line ? line + ' ' + word : word;
+                if (line && width(next) > room) { count++; line = word; } else line = next;
+            }
+            return count;
+        };
+        return catNames.some((c) => width(c) > room) && catNames.every((c) => lines(c) <= 2);
+    };
     // the tick count, the value-label room and the category layout depend
     // on the plot size: re-render when one of them changes
     ctx.fit((w, h) => {
         const sz = w > 0 && h > 0 ? { w, h } : null;
         const c = horizontal || !m.xlabels ? null : catLayout(sz ? w : 0);
-        return buildScale(primarySet, true, null, valueReverse, sz).ticks.join() + (c ? '|' + [c.angle, c.step, c.wrap, c.height, c.overhang].join() : '');
+        return buildScale(primarySet, true, null, valueReverse, sz).ticks.join()
+            + (c ? '|' + [c.angle, c.step, c.wrap, c.height, c.overhang].join() : '') + (horizontal && m.ylabels ? '|' + ycatWrap(h) : '');
     });
 
     // continuous x-axis: smart ticks placed by value, + vertical gridlines + labels
@@ -940,11 +963,6 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
 
     // ---- horizontal orientation: categories on the y-axis, values on x ----
     if (horizontal) {
-        // the category column fits the longest name, measured (it is held at
-        // this width; a longer name than the cap ends in an ellipsis)
-        const ySpec = fontSpec(m.fonts, 'ylabels', ctx.fontMetrics.value || DEFAULT_FONT_METRICS);
-        const yNames = Array.from({ length: n }, (_, i) => (m.categories[i] != null ? String(m.categories[i]) : ''));
-        const ycatsW = Math.min(150 * (ySpec.px / 12.8), Math.max(48, Math.ceil(measureMaxWidth(yNames, ySpec.font, ySpec.px)) + 14));
         const vticks = [...ticks].reverse(); // lo → hi, left to right
         // value tick row of one scale (lo → hi, left to right); the top one
         // is the x2axis (the axis: 'right' series)
@@ -963,7 +981,8 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
             ${topScale && m.x2labels ? valueRow(topScale, true) : false}
             <div class="lm-chart-harea">
                 ${m.ytitle ? html`<div class="lm-chart-ytitle"><span>${m.ytitle}</span></div>` : false}
-                ${m.ylabels ? html`<div class="lm-chart-ycats" data-reverse="${m.yreverse ? 'true' : false}">${Array.from({ length: n }, (_, i) =>
+                ${m.ylabels ? html`<div class="lm-chart-ycats" data-reverse="${m.yreverse ? 'true' : false}"
+                    data-wrap="${box && ycatWrap(box.h) ? 'true' : false}">${Array.from({ length: n }, (_, i) =>
                     html`<div class="lm-chart-ycat">${m.categories[i] != null ? m.categories[i] : ''}</div>`)}</div>` : false}
                 <div class="lm-chart-plot" data-orient="h">
                     <div class="lm-chart-grid" data-orient="h" data-off="${m.gridlines ? false : 'true'}">${vticks.map(
