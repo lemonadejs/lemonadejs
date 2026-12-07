@@ -512,6 +512,22 @@
     text-overflow: ellipsis;
 }
 
+/* wide columns (bars()): a long label wraps on its spaces, two lines at
+   most, the rest cut with an ellipsis */
+.lm-chart-xaxis[data-wrap='true'] .lm-chart-cat {
+    white-space: normal;
+    padding: 0 2px;
+}
+
+.lm-chart-xaxis[data-wrap='true'] .lm-chart-cat-label {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    line-height: 1.2;
+}
+
 /* rotated: anchor each label's RIGHT END at the column centre, angle down-left */
 .lm-chart-xaxis[data-rotate='true'] {
     align-items: flex-start;

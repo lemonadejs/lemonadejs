@@ -19,7 +19,7 @@ const DEFAULT_FONT_METRICS = { fontSize: 16, fontFamily: DEFAULT_CHART_FONT, roo
  *  the left gutter to the right-hand spacing. `right` is the right gutter
  *  in px, for the inline grid inset. */
 export const gutterVars = (m: Model, ctx: RenderCtx, leftShown: boolean, leftLabels: string[],
-    rightShown = false, rightLabels: string[] = []): { style: string | false; right: number } => {
+    rightShown = false, rightLabels: string[] = [], minLeft = 0): { style: string | false; right: number } => {
     const vars: Record<string, string> = {};
     const fm = ctx.fontMetrics.value || DEFAULT_FONT_METRICS;
     // the tick sits 8px off the plot edge; 4px more keeps it off the title
@@ -27,11 +27,15 @@ export const gutterVars = (m: Model, ctx: RenderCtx, leftShown: boolean, leftLab
         const spec = fontSpec(m.fonts, key, fm, key === 'y2labels' ? 'ylabels' : undefined);
         return Math.ceil(measureMaxWidth(labels, spec.font, spec.px)) + 12;
     };
+    let left = leftShown ? 44 : 10;
     if (!leftShown) vars['--lm-chart-gutter'] = 'var(--lm-chart-pad-r)';
     else if (leftLabels.length) {
         const w = need(leftLabels, 'ylabels');
-        if (w > 44 || fontPx(m.fonts, 'ylabels', 0) > 0) vars['--lm-chart-gutter'] = Math.max(44, w) + 'px';
+        left = Math.max(44, w);
+        if (w > 44 || fontPx(m.fonts, 'ylabels', 0) > 0) vars['--lm-chart-gutter'] = left + 'px';
     }
+    // room for what reaches further left (the first angled category label)
+    if (minLeft > left) vars['--lm-chart-gutter'] = minLeft + 'px';
     let right = 40;
     if (rightShown && rightLabels.length) {
         const w = need(rightLabels, 'y2labels');
@@ -377,9 +381,6 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
     const primarySet = dualH || (hasRight && !stackedArea) ? vis.filter((s) => s.axis !== 'right') : vis;
     const box = ctx.plotSize();
     const primary = buildScale(primarySet, true, null, valueReverse, box);
-    // the value-label room and the tick count depend on the plot size:
-    // re-render when it changes the scale
-    ctx.fit((w, h) => buildScale(primarySet, true, null, valueReverse, w > 0 && h > 0 ? { w, h } : null).ticks.join());
     const secondary = hasRight || dualH
         ? buildScale(vis.filter((s) => s.axis === 'right'), false, primary.ticks.length - 1, horizontal ? m.x2reverse : m.y2reverse)
         : null;
@@ -694,25 +695,60 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
             : false;
     })();
 
-    // too many categories → show only every k-th label so they don't overflow
-    const labelStep = Math.ceil(n / 18) || 1;
+    // category labels. Without a plot size: every k-th label past 18, and
+    // auto-rotated past 8 categories. With it, measured against the column
+    // width, like Highcharts: flat while the widest fits; wrapped (2 lines)
+    // when a column is wider than 80px (autoRotationLimit); else angled 45°,
+    // and only every k-th label when even angled ones would touch. An
+    // explicit labelrotation keeps its angle (0: never rotated). A negative
+    // angle slants the other way (start-anchored), still below the axis.
+    const xSpec = fontSpec(m.fonts, 'xlabels', ctx.fontMetrics.value || DEFAULT_FONT_METRICS);
+    const catNames = Array.from({ length: n }, (_, i) => (m.categories[i] != null ? String(m.categories[i]) : ''));
+    const catLayout = (w: number): { angle: number; step: number; wrap: boolean; height: number; overhang: number } => {
+        const maxChars = Math.max(0, ...m.categories.map((c) => String(c).length));
+        // label sizes scale the layout estimates (defaults: 0.8em = 12.8px)
+        const xK = fontPx(m.fonts, 'xlabels', 12.8) / 12.8;
+        const sinOf = (a: number): number => Math.sin((Math.abs(a) * Math.PI) / 180);
+        if (!(w > 0) || !n || continuousX) {
+            const angle = m.labelrotation != null ? m.labelrotation : (n > 8 ? 35 : 0);
+            const estW = Math.min(maxChars * 7 * xK + 6, 130 * xK); // ~0.55em/char at the 0.8em label size
+            return { angle, step: Math.ceil(n / 18) || 1, wrap: false, height: angle ? Math.ceil(estW * sinOf(angle)) + 12 : 0, overhang: 0 };
+        }
+        const slot = w / n;
+        const widths = catNames.map((c) => measureTextWidth(c, xSpec.font, xSpec.px));
+        const fits = Math.max(0, ...widths) <= slot - 4;
+        const angle = m.labelrotation != null ? m.labelrotation : fits || slot > 80 ? 0 : 45;
+        if (!angle) return { angle: 0, step: 1, wrap: !fits && slot > 80, height: 0, overhang: 0 };
+        // angled labels sit a line apart along the axis: step past touching
+        const lineH = xSpec.px * 1.25;
+        const step = Math.max(1, Math.ceil((lineH + 4) / (slot * sinOf(angle))));
+        let longest = 0;
+        let overhang = 0;
+        for (let i = 0; i < n; i += step) {
+            longest = Math.max(longest, widths[i]);
+            // a down-left label reaches left of its column centre
+            if (angle > 0) overhang = Math.max(overhang, Math.ceil(widths[i] * Math.cos((angle * Math.PI) / 180) - (i + 0.5) * slot) + 4);
+        }
+        const height = Math.ceil(Math.min(longest + 6, 130 * xK) * sinOf(angle) + lineH * Math.cos((angle * Math.PI) / 180)) + 8;
+        return { angle, step, wrap: false, height, overhang: Math.min(overhang, Math.floor(w * 0.4)) };
+    };
+    const cat = catLayout(box && !horizontal ? box.w : 0);
     const cats = Array.from({ length: n }, (_, i) =>
         html`<div class="lm-chart-cat"><span class="lm-chart-cat-label">${
-            i % labelStep === 0 && m.categories[i] != null ? m.categories[i] : ''
+            i % cat.step === 0 && m.categories[i] != null ? m.categories[i] : ''
         }</span></div>`);
-    // x-label angle: explicit labelrotation, else auto-rotate when crowded;
-    // a negative angle slants the other way (start-anchored), still below the axis
-    const angle = m.labelrotation != null ? m.labelrotation : (n > 8 ? 35 : 0);
+    const angle = cat.angle;
     const rotate = angle !== 0;
-    // reserve row height for the rotated labels (estimate from longest label)
-    const maxChars = Math.max(0, ...m.categories.map((c) => String(c).length));
-    // label sizes scale the layout estimates (defaults: 0.8em = 12.8px)
-    const xK = fontPx(m.fonts, 'xlabels', 12.8) / 12.8;
-    const estW = Math.min(maxChars * 7 * xK + 6, 130 * xK); // ~0.55em/char at the 0.8em label size
-    const xh = rotate ? Math.ceil(estW * Math.sin((Math.abs(angle) * Math.PI) / 180)) + 12 : 0;
     const xaxisStyle = rotate
-        ? css({ '--lm-cat-angle': -angle + 'deg', minHeight: xh })
+        ? css({ '--lm-cat-angle': -angle + 'deg', minHeight: cat.height })
         : false;
+    // the tick count, the value-label room and the category layout depend
+    // on the plot size: re-render when one of them changes
+    ctx.fit((w, h) => {
+        const sz = w > 0 && h > 0 ? { w, h } : null;
+        const c = horizontal || !m.xlabels ? null : catLayout(sz ? w : 0);
+        return buildScale(primarySet, true, null, valueReverse, sz).ticks.join() + (c ? '|' + [c.angle, c.step, c.wrap, c.height, c.overhang].join() : '');
+    });
 
     // continuous x-axis: smart ticks placed by value, + vertical gridlines + labels
     const xfmtFn = ctx.xformat();
@@ -950,7 +986,8 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
     const leftLabels = m.ylabels && !rightOnly;
     const tickText = (sc: Scale) => (t: number): string => (sc.percent ? Math.round(t) + '%' : fmt(t));
     const gutters = gutterVars(m, ctx, leftLabels, leftLabels ? ticks.map(tickText(primary)) : [],
-        !!(rightScale && rightGap), rightScale && rightGap ? rightScale.ticks.map(tickText(rightScale)) : []);
+        !!(rightScale && rightGap), rightScale && rightGap ? rightScale.ticks.map(tickText(rightScale)) : [],
+        m.xlabels && !continuousX ? cat.overhang : 0);
     return html`<div class="lm-chart-plotblock" style="${gutters.style}">
         <div class="lm-chart-area">
             ${m.ytitle && !rightOnly ? html`<div class="lm-chart-ytitle"><span>${m.ytitle}</span></div>` : false}
@@ -983,7 +1020,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
                     ${rightAxis}
                 </div>
                 ${!m.xlabels ? false : continuousX ? xTimeAxis : html`<div class="lm-chart-xaxis" data-rotate="${rotate ? 'true' : false}"
-                    data-anchor="${angle < 0 ? 'start' : false}" style="${xaxisStyle}">${cats}</div>`}
+                    data-anchor="${angle < 0 ? 'start' : false}" data-wrap="${cat.wrap ? 'true' : false}" style="${xaxisStyle}">${cats}</div>`}
                 ${navView}
             </div>
             ${m.y2title && (hasRight || rightOnly) ? html`<div class="lm-chart-ytitle lm-chart-y2title"><span>${m.y2title}</span></div>` : false}

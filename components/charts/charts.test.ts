@@ -2737,4 +2737,58 @@ describe('components/charts — measured axis layout', () => {
         await resize(200, 100);
         expect(h.queryAll('.lm-chart-xval').map((e) => e.textContent)).toEqual(['0', '500,000', '1,000,000']);
     });
+    it('#60 category labels: flat when they fit, else wrapped, angled 45° or stepped, by measured width', async () => {
+        stubMeasure(0.55); // ~7px per character at the 12.8px label size
+        const axis = (): HTMLElement => h!.query('.lm-chart-xaxis')!;
+        const shown = (): number => h!.queryAll('.lm-chart-cat-label').filter((e) => e.textContent).length;
+        const bar = (categories: string[], extra = {}) => t(Chart, { type: 'bar', categories, series: [{ name: 'P', data: categories.map((_, i) => i + 1) }], ...extra });
+        const dates = ['2 Mar 2030', '3 Mar 2030', '4 Mar 2030', '5 Mar 2030', '6 Mar 2030', '7 Mar 2030', '8 Mar 2030'];
+
+        // 49px columns, 70px labels: angled at 45°, every label shown
+        withLayout();
+        h = bar(dates);
+        expect(axis().getAttribute('data-rotate')).toBeNull(); // no plot size: as before (flat, 7 ≤ 8)
+        await resize(346, 140);
+        expect(axis().getAttribute('data-rotate')).toBe('true');
+        expect(styleN(axis())).toContain('--lm-cat-angle:-45deg');
+        expect(shown()).toBe(7);
+        await resize(700, 140); // 100px columns: they fit flat again
+        expect(axis().getAttribute('data-rotate')).toBeNull();
+        expect(axis().getAttribute('data-wrap')).toBeNull();
+        h.unmount();
+
+        // wide columns (> 80px) with longer names: wrapped, not angled
+        withLayout();
+        h = bar(['North American region sales', 'European region totals', 'Asia Pacific region', 'Rest of the world']);
+        await resize(600, 140);
+        expect(axis().getAttribute('data-wrap')).toBe('true');
+        expect(axis().getAttribute('data-rotate')).toBeNull();
+        h.unmount();
+
+        // 40 categories in 600px: angled, and every 2nd label so they do not touch
+        withLayout();
+        h = bar(Array.from({ length: 40 }, (_, i) => 'Item ' + (i + 1)));
+        expect(shown()).toBe(14); // no plot size: every 3rd (the count rule)
+        await resize(600, 140);
+        expect(shown()).toBe(20);
+        h.unmount();
+
+        // an explicit labelrotation keeps its angle; 0 is never rotated
+        withLayout();
+        h = bar(dates, { labelrotation: 35 });
+        await resize(700, 140);
+        expect(styleN(axis())).toContain('--lm-cat-angle:-35deg');
+        h.unmount();
+        withLayout();
+        h = bar(dates, { labelrotation: 0 });
+        await resize(346, 140);
+        expect(axis().getAttribute('data-rotate')).toBeNull();
+        h.unmount();
+
+        // a long first label angled down-left gets room in the left gutter
+        withLayout();
+        h = bar(['A very long first category name', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+        await resize(346, 140);
+        expect(Number(styleN(h.query('.lm-chart-plotblock')!).match(/--lm-chart-gutter:(\d+)px/)![1])).toBeGreaterThan(100);
+    });
 });

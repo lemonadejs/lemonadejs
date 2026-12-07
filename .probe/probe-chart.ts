@@ -51,6 +51,15 @@ const App: Component = () => html`<div style="padding:20px;display:flex;flex-dir
         series="${[{ name: 'Points', data: [42000, 51000, 47000, 63000, 58000, 68000] }]}" /></div>
     <div id="c-short-signed"><${Chart} type="line" height="${170}" animate="${false}" categories="${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']}"
         series="${[{ name: 'Delta', data: [-40, 10, 12, 25, 40, 60] }]}" /></div>
+    <div id="c-dates" style="width:390px"><${Chart} type="bar" height="${240}" animate="${false}"
+        categories="${['2 Mar 2030', '3 Mar 2030', '4 Mar 2030', '5 Mar 2030', '6 Mar 2030', '7 Mar 2030', '8 Mar 2030']}"
+        series="${[{ name: 'Points', data: [10, 20, 15, 25, 18, 30, 22] }]}" /></div>
+    <div id="c-weekdays" style="width:390px"><${Chart} type="bar" height="${240}" animate="${false}"
+        categories="${['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']}"
+        series="${[{ name: 'Points', data: [10, 20, 15, 25, 18, 30, 22] }]}" /></div>
+    <div id="c-longfirst" style="width:390px"><${Chart} type="bar" height="${240}" animate="${false}"
+        categories="${['A very long first category name', 'b', 'c', 'd', 'e', 'f', 'g', 'h']}"
+        series="${[{ name: 'Points', data: [1, 2, 3, 4, 5, 6, 7, 8] }]}" /></div>
 </div>`;
 
 const mouse = (el: Element, type: string, x: number, y: number): void =>
@@ -170,6 +179,16 @@ const run = async (): Promise<void> => {
         const tk = [...c.querySelectorAll('.lm-chart-tick')].map(r);
         const overlaps = tk.slice(1).filter((b, i) => b.top < tk[i].bottom - 0.5).length;
         log(id + ': value ticks do not overlap', tk.length >= 2 && overlaps === 0, { ticks: tk.length, overlaps });
+    }
+    // 11. category labels on narrow charts: none cut, none outside the chart (#60)
+    for (const id of ['c-dates', 'c-weekdays', 'c-longfirst']) {
+        const c = document.getElementById(id)!;
+        const box = r(c.querySelector('.lm-chart'));
+        const labels = [...c.querySelectorAll('.lm-chart-cat-label')].filter((e) => e.textContent);
+        const cut = [...c.querySelectorAll('.lm-chart-cat')].filter((e) => e.scrollWidth > e.clientWidth + 1
+            && getComputedStyle(e).overflow !== 'visible').length;
+        const outside = labels.filter((e) => r(e).left < box.left - 0.5 || r(e).right > box.right + 0.5).length;
+        log(id + ': category labels whole and inside', cut === 0 && outside === 0, { shown: labels.length, cut, outside });
     }
     log('short signed plot keeps the zero gridline', !!document.querySelector('#c-short-signed .lm-chart-gridline[data-zero="true"]'), {});
 

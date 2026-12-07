@@ -296,7 +296,7 @@ state for a two-way live wire. Attribute strings are coerced to the declared typ
 | `gridlines` | boolean | `true` | show horizontal y-gridlines |
 | `valueprefix` | string | `''` | unit prefix on values (e.g. '$') |
 | `valuesuffix` | string | `''` | unit suffix on values (e.g. ' USD') |
-| `labelrotation` | number | — | x-label angle in deg; positive slants down-left, negative down-right, both hang below the axis (unset = auto-rotate when crowded) |
+| `labelrotation` | number | — | x-label angle in deg; positive slants down-left, negative down-right, both hang below the axis (unset = fitted to the measured labels, like Highcharts: flat when they fit, wrapped to 2 lines in columns wider than 80px, else angled 45°, showing every k-th label when even angled ones would touch; 0 never rotates) |
 | `legend` | any | — | show the legend (default on): boolean \| { show?, position?, title?, font?, titlefont? } |
 | `legendposition` | string | `''` | '' auto \| 'top' \| 'bottom' \| 'left' \| 'right' (or legend.position) |
 | `labels` | boolean | `true` | value labels: on bars, % on slices, the value above every line/area/scatter point (set false to hide); on horizontal bars the value scale leaves room for the label past the longest bar |
