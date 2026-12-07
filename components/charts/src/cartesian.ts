@@ -578,15 +578,15 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
         html`<div class="lm-chart-cat"><span class="lm-chart-cat-label">${
             i % labelStep === 0 && m.categories[i] != null ? m.categories[i] : ''
         }</span></div>`);
-    // x-label angle: explicit labelrotation, else auto-rotate when crowded
-    const angle = m.labelrotation != null ? m.labelrotation : (n > 8 ? 35 : 0);
+    // x-label angle: explicit labelrotation (magnitude used so labels always hang below the axis), else auto-rotate when crowded
+    const angle = m.labelrotation != null ? Math.abs(m.labelrotation) : (n > 8 ? 35 : 0);
     const rotate = angle !== 0;
     // reserve row height for the rotated labels (estimate from longest label)
     const maxChars = Math.max(0, ...m.categories.map((c) => String(c).length));
     // label sizes scale the layout estimates (defaults: 0.8em = 12.8px)
     const xK = fontPx(m.fonts, 'xlabels', 12.8) / 12.8;
     const estW = Math.min(maxChars * 7 * xK + 6, 130 * xK); // ~0.55em/char at the 0.8em label size
-    const xh = rotate ? Math.ceil(estW * Math.sin((Math.abs(angle) * Math.PI) / 180)) + 12 : 0;
+    const xh = rotate ? Math.ceil(estW * Math.sin((angle * Math.PI) / 180)) + 12 : 0;
     const xaxisStyle = rotate
         ? css({ '--lm-cat-angle': -angle + 'deg', minHeight: xh })
         : false;
