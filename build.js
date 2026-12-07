@@ -27,22 +27,20 @@ const targets = [
     { entry: 'src/index.ts', format: 'cjs', outfile: 'lemonade.prod.js', dev: false },
     { entry: 'src/index.ts', format: 'iife', outfile: 'lemonade.dev.js', globalName: 'lemonade', dev: true },
     { entry: 'src/index.ts', format: 'iife', outfile: 'lemonade.min.js', minify: true, globalName: 'lemonade', dev: false },
-    { entry: 'src/test.ts', format: 'esm', outfile: 'test.mjs', dev: true, satellite: './lemonade.mjs' },
-    { entry: 'src/test.ts', format: 'cjs', outfile: 'test.js', dev: true, satellite: './lemonade.js' },
-    { entry: 'src/react.ts', format: 'esm', outfile: 'react.mjs', dev: true, satellite: './lemonade.mjs' },
-    { entry: 'src/react.ts', format: 'cjs', outfile: 'react.js', dev: true, satellite: './lemonade.js' },
+    { entry: 'src/test.ts', format: 'esm', outfile: 'test.mjs', dev: true, satellite: true },
+    { entry: 'src/test.ts', format: 'cjs', outfile: 'test.js', dev: true, satellite: true },
+    { entry: 'src/react.ts', format: 'esm', outfile: 'react.mjs', dev: true, satellite: true },
+    { entry: 'src/react.ts', format: 'cjs', outfile: 'react.js', dev: true, satellite: true },
 ];
 
-/** Satellites import the engine from ./index — rewrite to the dist core */
-const coreExternal = function (corePath) {
-    return {
-        name: 'core-external',
-        setup(build) {
-            build.onResolve({ filter: /^\.\/index$/ }, function () {
-                return { path: corePath, external: true };
-            });
-        },
-    };
+/** Satellites import the engine from ./index — rewrite to the package name so exports resolve one shared core */
+const coreExternal = {
+    name: 'core-external',
+    setup(build) {
+        build.onResolve({ filter: /^\.\/index$/ }, function () {
+            return { path: 'lemonadejs', external: true };
+        });
+    },
 };
 
 const run = async function () {
@@ -57,7 +55,7 @@ const run = async function () {
             target: 'es2020',
             define: { __DEV__: String(!!t.dev) },
             external: ['react', 'react-dom'],
-            plugins: t.satellite ? [coreExternal(t.satellite)] : [],
+            plugins: t.satellite ? [coreExternal] : [],
         });
     }
 

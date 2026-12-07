@@ -25,7 +25,7 @@ __export(react_exports, {
 });
 module.exports = __toCommonJS(react_exports);
 var import_react = require("react");
-var import_index = require("./lemonade.js");
+var import_index = require("lemonadejs");
 var reactAlias = function(event) {
   return "on" + event.charAt(2).toUpperCase() + event.slice(3);
 };
