@@ -523,6 +523,14 @@
     transform: rotate(var(--lm-cat-angle, -35deg));
 }
 
+/* negative labelrotation: anchor each label's LEFT END at the column centre,
+   angle down-right, so the labels still hang below the axis */
+.lm-chart-xaxis[data-rotate='true'][data-anchor='start'] .lm-chart-cat-label {
+    right: auto;
+    left: 50%;
+    transform-origin: left top;
+}
+
 /* ---- line chart (SVG polylines + HTML markers, over the columns box) ---- */
 
 .lm-chart-lineoverlay {

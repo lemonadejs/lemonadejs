@@ -67,8 +67,6 @@ interface Scale {
     percent: boolean;
 }
 
-const warnedPercentMixed = new WeakMap<object, Set<string>>();
-
 export const bars = (mFull: Model, ctx0: RenderCtx): View => {
     // zoom: slice the data to the active category window (bar/line only).
     // Either drag-select (zoom) or the navigator strip can drive the window.
@@ -295,27 +293,8 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
         ? buildScale(vis.filter((s) => s.axis === 'right'), false, primary.ticks.length - 1, horizontal ? m.x2reverse : m.y2reverse)
         : null;
     const scaleOf = (s: NormSeries): Scale => (s.axis === 'right' && secondary ? secondary : primary);
-    // A raw-valued (non-bar) series cannot share a 0..100% axis with stacked
-    // bars; omit it from drawing and warn once per chart instance.
-    const drawnLineSeries = stackedArea
-        ? lineSeries
-        : lineSeries.filter((s) => {
-            if (!scaleOf(s).percent) return true;
-            let seen = warnedPercentMixed.get(ctx0.hoverCol);
-            if (!seen) { seen = new Set(); warnedPercentMixed.set(ctx0.hoverCol, seen); }
-            const key = s.name + '\0' + s.axis;
-            if (!seen.has(key)) {
-                seen.add(key);
-                if (typeof console !== 'undefined' && typeof console.warn === 'function') {
-                    console.warn(
-                        `[@lemonadejs/charts] Series "${s.name}" (${s.type}) cannot share a percent-stacked axis; `
-                        + 'omitted. Assign it to a separate non-percent axis.',
-                    );
-                }
-            }
-            return false;
-        });
-    const drawnSeries = stackedArea ? vis : vis.filter((s) => s.type === 'bar' || !scaleOf(s).percent);
+    // a non-bar series on a percent-stacked axis plots its raw values on the
+    // 0..100% scale, like Highcharts (a % target line)
     const ticks = primary.ticks;
     const baseV = primary.baseV;
 
@@ -387,7 +366,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
 
         const colTip = (e: MouseEvent): void => {
             ctx.hoverCol.value = i;
-            ctx.showTip(e, cat || 'Series', drawnSeries.filter((s) => s.points[i] && !s.points[i].gap).map((s) => ({
+            ctx.showTip(e, cat || 'Series', vis.filter((s) => s.points[i] && !s.points[i].gap).map((s) => ({
                 name: s.name, value: fmt(s.points[i].value), color: s.color,
                 border: s.bordercolor,
             })));
@@ -410,7 +389,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
     // Line/area overlay: SVG paths (non-scaling stroke) + HTML markers. Each
     // series plots against its own axis; gaps (null points) break the line.
     const lineOverlay = ((): View | false => {
-        if (drawnLineSeries.length === 0) return false;
+        if (lineSeries.length === 0) return false;
         // drawing order: a filled series is drawn whole (its fill, then its
         // stroke) in series order, so a later area covers an earlier one's
         // stroke as in Excel; unfilled lines go on top of every area
@@ -515,7 +494,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
         // line-end series labels, nudged apart when two lines end close
         const endLabels: Array<{ x: number; y: number; name: string; color: string; dim: string | false }> = [];
 
-        for (const s of drawnLineSeries) {
+        for (const s of lineSeries) {
             const sc = scaleOf(s);
             const xy = (i: number, v: number): [number, number] =>
                 [colCenter(i), (1 - sc.frac(v)) * 100];
@@ -606,7 +585,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
     // x on the series' value scale (primary, or the top axis for 'right')
     const rowCenter = (i: number): number => (m.yreverse ? 100 - ((i + 0.5) / n) * 100 : ((i + 0.5) / n) * 100);
     const trendOverlay = ((): View | false => {
-        const trends = drawnSeries.filter((s) => s.trendline).map((s) => {
+        const trends = vis.filter((s) => s.trendline).map((s) => {
             const sc = scaleOf(s);
             // reversed x: fit in the data order and mirror the curve (a fit on
             // the reversed index would differ for log/power/moving averages)
@@ -630,7 +609,8 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
         html`<div class="lm-chart-cat"><span class="lm-chart-cat-label">${
             i % labelStep === 0 && m.categories[i] != null ? m.categories[i] : ''
         }</span></div>`);
-    // x-label angle: explicit labelrotation, else auto-rotate when crowded
+    // x-label angle: explicit labelrotation, else auto-rotate when crowded;
+    // a negative angle slants the other way (start-anchored), still below the axis
     const angle = m.labelrotation != null ? m.labelrotation : (n > 8 ? 35 : 0);
     const rotate = angle !== 0;
     // reserve row height for the rotated labels (estimate from longest label)
@@ -725,7 +705,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
             case 'End': next = n - 1; break;
             case 'Enter': case ' ': {
                 const i = kbActive();
-                if (i != null) { const s = drawnSeries[0]; if (s && s.points[i] && !s.points[i].gap) ctx.fire({ ...s.points[i], color: s.color }, sIndex(s), i); }
+                if (i != null) { const s = vis[0]; if (s && s.points[i] && !s.points[i].gap) ctx.fire({ ...s.points[i], color: s.color }, sIndex(s), i); }
                 e.preventDefault();
                 return;
             }
@@ -907,7 +887,7 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
                     ${rightAxis}
                 </div>
                 ${!m.xlabels ? false : continuousX ? xTimeAxis : html`<div class="lm-chart-xaxis" data-rotate="${rotate ? 'true' : false}"
-                    style="${xaxisStyle}">${cats}</div>`}
+                    data-anchor="${angle < 0 ? 'start' : false}" style="${xaxisStyle}">${cats}</div>`}
                 ${navView}
             </div>
             ${m.y2title && (hasRight || rightOnly) ? html`<div class="lm-chart-ytitle lm-chart-y2title"><span>${m.y2title}</span></div>` : false}

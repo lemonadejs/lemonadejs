@@ -171,6 +171,15 @@ to `yaxis`) on a scale of their own, its ticks aligned to the gridlines.
 When every visible series is on the right, stacked included, only the
 right axis is drawn: the left one, its title and its gutter go.
 
+A vertical `stackedbar` stacks per axis, like Highcharts: series on the
+left axis form one stack and series on the right another, side by side
+in each category, each on its own scale. A series with its own `type`
+(`'line'`, `'area'`) is drawn as that type on its axis, not stacked; a
+`stackedbar` with such a series is drawn vertically (`horizontal` is
+ignored, as in any bar/line combo). With `stackmode: 'percent'` each
+axis' stack sums to 100%, so a lone bar series on the right fills its
+column.
+
 In horizontal bars the `axis: 'right'` series (the secondary axis) get
 a value axis of their own at the top, configured by `x2axis` (`title`,
 `titlefont`, `font`, `labels`, `reverse`; fonts fall back to `xaxis`).
@@ -280,7 +289,7 @@ state for a two-way live wire. Attribute strings are coerced to the declared typ
 | `gridlines` | boolean | `true` | show horizontal y-gridlines |
 | `valueprefix` | string | `''` | unit prefix on values (e.g. '$') |
 | `valuesuffix` | string | `''` | unit suffix on values (e.g. ' USD') |
-| `labelrotation` | number | — | x-label angle in deg (unset = auto-rotate when crowded) |
+| `labelrotation` | number | — | x-label angle in deg; positive slants down-left, negative down-right, both hang below the axis (unset = auto-rotate when crowded) |
 | `legend` | any | — | show the legend (default on): boolean \| { show?, position?, title?, font?, titlefont? } |
 | `legendposition` | string | `''` | '' auto \| 'top' \| 'bottom' \| 'left' \| 'right' (or legend.position) |
 | `labels` | boolean | `true` | value labels: on bars, % on slices, the value above every line/area/scatter point (set false to hide) |
@@ -290,7 +299,7 @@ state for a two-way live wire. Attribute strings are coerced to the declared typ
 | `tooltip` | boolean | `true` | styled hover tooltip following the cursor |
 | `sharedtooltip` | boolean | `true` | bar/stacked: hover a column → all series + crosshair |
 | `animate` | boolean | `true` | CSS entrance/update animation (reduced-motion aware) |
-| `stackmode` | string | `"normal"` | stackedbar only: 'normal' \| 'percent' (100%-stacked; raw non-bar series cannot share a percent axis and are omitted with a console.warn — put them on a separate non-percent axis) |
+| `stackmode` | string | `"normal"` | stackedbar only: 'normal' \| 'percent' (100%-stacked; a line/area series on the same axis plots its raw values on the 0–100% scale, e.g. a % target; put other values on the right axis) |
 | `innerradius` | number | `0` | pie: donut hole as a fraction (0–0.9) or percent (10–90); ring thickness = radius × (1 − innerradius) |
 | `borderradius` | any | — | corner rounding: donut segment corners / heatmap cells; default = subtle per-type value |
 | `ymin` | number | — | bar/stacked: force the y-axis lower bound (auto if unset) |

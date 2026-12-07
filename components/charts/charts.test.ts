@@ -5,7 +5,7 @@
  * pixel geometry would be a Chrome probe, but heights and slice counts are
  * deterministic and jsdom-checkable.
  */
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { store } from 'lemonadejs';
 import { render as t, verify } from 'lemonadejs/test';
 import Chart, { type ChartSeries } from '@lemonadejs/charts';
@@ -2060,34 +2060,26 @@ describe('components/charts', () => {
         expect(Math.min(...hiddenBarRight.map(parseTick))).toBeLessThanOrEqual(4000);
         handle.unmount();
 
-        // percent stackedbar + same-axis non-bar series: omitted with a warning instead of plotting raw values on 0..100%
-        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        try {
-            handle = t(Chart, {
-                type: 'stackedbar',
-                stackmode: 'percent',
-                categories: ['Mon', 'Tue'],
-                series: [
-                    { name: 'A', data: [10, 20] },
-                    { name: 'B', data: [10, 20] },
-                    { name: 'Total', type: 'line', data: [4000, 5000] },
-                ],
-            });
-            expect(handle.queryAll('.lm-chart-bar').length).toBe(4);
-            expect(handle.queryAll('.lm-chart-line').length).toBe(0);
-            expect(handle.queryAll('.lm-chart-marker').length).toBe(0);
-            expect(handle.queryAll('.lm-chart-tick')[0].textContent).toBe('100%');
-            expect(warnSpy).toHaveBeenCalledTimes(1);
-            expect(String(warnSpy.mock.calls[0][0])).toContain('Total');
-            // hiding both bar series leaves the line alone on a raw value scale (no % ticks)
-            (handle.queryAll('.lm-chart-legend-item')[0] as HTMLElement).click();
-            (handle.queryAll('.lm-chart-legend-item')[1] as HTMLElement).click();
-            expect(handle.queryAll('.lm-chart-line').length).toBe(1);
-            expect(handle.queryAll('.lm-chart-tick').every((e) => !e.textContent!.endsWith('%'))).toBe(true);
-            handle.unmount();
-        } finally {
-            warnSpy.mockRestore();
-        }
+        // percent stackedbar + same-axis non-bar series: raw values on the 0..100% scale, like Highcharts
+        handle = t(Chart, {
+            type: 'stackedbar',
+            stackmode: 'percent',
+            categories: ['Mon', 'Tue'],
+            series: [
+                { name: 'A', data: [10, 20] },
+                { name: 'B', data: [10, 20] },
+                { name: 'Target', type: 'line', data: [50, 75] },
+            ],
+        });
+        expect(handle.queryAll('.lm-chart-bar').length).toBe(4);
+        expect(handle.queryAll('.lm-chart-line').length).toBe(1);
+        expect(handle.queryAll('.lm-chart-tick')[0].textContent).toBe('100%');
+        // hiding both bar series leaves the line alone on a raw value scale (no % ticks)
+        (handle.queryAll('.lm-chart-legend-item')[0] as HTMLElement).click();
+        (handle.queryAll('.lm-chart-legend-item')[1] as HTMLElement).click();
+        expect(handle.queryAll('.lm-chart-line').length).toBe(1);
+        expect(handle.queryAll('.lm-chart-tick').every((e) => !e.textContent!.endsWith('%'))).toBe(true);
+        handle.unmount();
 
         // vertical stackedbar with bars on both axes: separate scales, side-by-side stacks
         handle = t(Chart, {
@@ -2355,6 +2347,24 @@ describe('components/charts', () => {
         expect(handle.query('.lm-chart-xaxis')!.getAttribute('style')).toContain('-90deg');
         expect(handle.query('.lm-chart-cat-label')).toBeTruthy();
         expect(handle.query('.lm-chart-subtitle')!.textContent).toBe('fiscal 2026');
+    });
+
+    it('negative labelrotation slants the other way, start-anchored below the axis (#55)', () => {
+        handle = t(Chart, {
+            type: 'bar', categories: ['A', 'B'], labelrotation: -45,
+            series: [{ data: [1, 2] }],
+        });
+        const ax = handle.query('.lm-chart-xaxis')!;
+        expect(ax.getAttribute('data-rotate')).toBe('true');
+        expect(ax.getAttribute('data-anchor')).toBe('start');
+        expect(ax.getAttribute('style')).toContain('--lm-cat-angle: 45deg');
+        // positive angles keep the default end-anchored layout
+        handle.unmount();
+        handle = t(Chart, {
+            type: 'bar', categories: ['A', 'B'], labelrotation: 45,
+            series: [{ data: [1, 2] }],
+        });
+        expect(handle.query('.lm-chart-xaxis')!.getAttribute('data-anchor')).toBe(null);
     });
 
     it('labelrotation=0 disables auto-rotation even when crowded', () => {
