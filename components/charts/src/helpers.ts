@@ -249,22 +249,34 @@ export const stepPath = (pts: Array<[number, number]>, mid: boolean): string => 
     return d;
 };
 
-/** Smooth (Catmull-Rom → cubic bezier) path through points. */
-export const smoothPath = (pts: Array<[number, number]>): string => {
-    if (pts.length < 3) return polyPath(pts);
-    let d = 'M ' + pts[0][0].toFixed(2) + ',' + pts[0][1].toFixed(2);
+/** Catmull-Rom cubic bezier segments ([c1x, c1y, c2x, c2y, x2, y2]) per span. */
+export const smoothControls = (pts: Array<[number, number]>): Array<[number, number, number, number, number, number]> => {
+    const out: Array<[number, number, number, number, number, number]> = [];
     const t = 0.16;
     for (let i = 0; i < pts.length - 1; i++) {
         const p0 = pts[i - 1] || pts[i];
         const p1 = pts[i];
         const p2 = pts[i + 1];
         const p3 = pts[i + 2] || p2;
-        const c1x = p1[0] + (p2[0] - p0[0]) * t;
-        const c1y = p1[1] + (p2[1] - p0[1]) * t;
-        const c2x = p2[0] - (p3[0] - p1[0]) * t;
-        const c2y = p2[1] - (p3[1] - p1[1]) * t;
+        out.push([
+            p1[0] + (p2[0] - p0[0]) * t,
+            p1[1] + (p2[1] - p0[1]) * t,
+            p2[0] - (p3[0] - p1[0]) * t,
+            p2[1] - (p3[1] - p1[1]) * t,
+            p2[0],
+            p2[1],
+        ]);
+    }
+    return out;
+};
+
+/** Smooth (Catmull-Rom → cubic bezier) path through points. */
+export const smoothPath = (pts: Array<[number, number]>): string => {
+    if (pts.length < 3) return polyPath(pts);
+    let d = 'M ' + pts[0][0].toFixed(2) + ',' + pts[0][1].toFixed(2);
+    for (const [c1x, c1y, c2x, c2y, x2, y2] of smoothControls(pts)) {
         d += ' C ' + c1x.toFixed(2) + ',' + c1y.toFixed(2) + ' ' +
-            c2x.toFixed(2) + ',' + c2y.toFixed(2) + ' ' + p2[0].toFixed(2) + ',' + p2[1].toFixed(2);
+            c2x.toFixed(2) + ',' + c2y.toFixed(2) + ' ' + x2.toFixed(2) + ',' + y2.toFixed(2);
     }
     return d;
 };
@@ -347,6 +359,54 @@ export const sector = (start: number, end: number, rOut: number, rIn: number): s
     const large = end - start <= 180 ? 0 : 1;
     return `M ${f(ox1)} ${f(oy1)} A ${f(rOut)} ${f(rOut)} 0 ${large} 0 ${f(ox2)} ${f(oy2)} ` +
         `L ${f(ix1)} ${f(iy1)} A ${f(rIn)} ${f(rIn)} 0 ${large} 1 ${f(ix2)} ${f(iy2)} Z`;
+};
+
+/** Default chart font stack (mirrors --lm-chart-font in style.css). */
+export const DEFAULT_CHART_FONT = "'Helvetica Neue', Helvetica, Arial, sans-serif";
+
+let measureCanvas: HTMLCanvasElement | null = null;
+const textCtx = (): CanvasRenderingContext2D | null => {
+    if (typeof document === 'undefined' || typeof HTMLCanvasElement === 'undefined') return null;
+    // Skip jsdom's unmocked getContext stub so unit tests stay warning-free
+    // and deterministic, while still honouring test spies on getContext.
+    if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent)
+        && Function.prototype.toString.call(HTMLCanvasElement.prototype.getContext).includes('implSymbol')) {
+        return null;
+    }
+    try {
+        if (!measureCanvas || measureCanvas.ownerDocument !== document) {
+            measureCanvas = document.createElement('canvas');
+        }
+        return measureCanvas.getContext('2d');
+    } catch {
+        return null;
+    }
+};
+
+/**
+ * Measure rendered width of `text` in `font` via Canvas 2D measureText;
+ * falls back to a deterministic character estimate when canvas is unavailable
+ * (jsdom without a stub).
+ */
+export const measureTextWidth = (text: string, font: string, fallbackPx: number): number => {
+    if (!text) return 0;
+    const ctx = textCtx();
+    if (ctx && typeof ctx.measureText === 'function') {
+        ctx.font = font;
+        const w = ctx.measureText(text).width;
+        if (Number.isFinite(w) && w > 0) return w;
+    }
+    return text.length * 0.6 * fallbackPx;
+};
+
+/** Maximum measured width across a set of labels (0 for an empty list). */
+export const measureMaxWidth = (labels: string[], font: string, fallbackPx: number): number => {
+    let max = 0;
+    for (const s of labels) {
+        const w = measureTextWidth(s, font, fallbackPx);
+        if (w > max) max = w;
+    }
+    return max;
 };
 
 /** A full annulus at arbitrary radii via even-odd fill of two circles. */
