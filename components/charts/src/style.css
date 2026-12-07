@@ -1958,12 +1958,25 @@ button.lm-chart-crumb:hover {
     position: absolute;
     width: 1px;
     height: 1px;
+    table-layout: fixed;
+    border-collapse: collapse;
     padding: 0;
     margin: -1px;
     overflow: hidden;
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
     border: 0;
+}
+
+.lm-chart-a11y caption {
+    width: 1px;
+    overflow: hidden;
+}
+
+.lm-chart-a11y th,
+.lm-chart-a11y td {
+    padding: 0;
+    overflow: hidden;
 }
 
 /* keyboard focus ring on interactive marks + legend */
