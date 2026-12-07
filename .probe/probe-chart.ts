@@ -38,6 +38,12 @@ const App: Component = () => html`<div style="padding:20px;display:flex;flex-dir
             { name: 'Bindings', value: 30 }, { name: 'Signals', value: 26 }, { name: 'Props', value: 24 },
             { name: 'Events', value: 20 }, { name: 'Tooltips', value: 16 }, { name: 'Palette', value: 14 },
         ] }]}" /></div>
+    <div id="c-hlong" style="height:240px"><${Chart} type="bar" horizontal animate="${false}"
+        categories="${['A fairly long category name number one', 'A fairly long category name number two', 'Short item']}"
+        series="${[{ name: 'Score', data: [480, 310, 125] }]}" /></div>
+    <div id="c-hlong-title" style="height:240px"><${Chart} type="bar" horizontal animate="${false}" yaxis="${{ title: 'Category' }}"
+        categories="${['A fairly long category name number one', 'A fairly long category name number two', 'Short item']}"
+        series="${[{ name: 'Score', data: [480, 310, 125] }]}" /></div>
 </div>`;
 
 const mouse = (el: Element, type: string, x: number, y: number): void =>
@@ -133,6 +139,17 @@ const run = async (): Promise<void> => {
         }
     }
     log('wordcloud words do not overlap', collisions === 0, { collisions });
+
+    // 8. horizontal bars with long category names (and a y-axis title): each
+    // value tick sits on its gridline (#57)
+    for (const id of ['c-hlong', 'c-hlong-title']) {
+        const c = document.getElementById(id)!;
+        const lines = [...c.querySelectorAll('.lm-chart-grid[data-orient="h"] .lm-chart-gridline')];
+        const vals = [...c.querySelectorAll('.lm-chart-xvalues .lm-chart-xval')];
+        const off = Math.max(...lines.map((l, i) => Math.abs(r(l).left - r(vals[i]).left)));
+        log(id + ': value ticks on their gridlines', lines.length > 0 && lines.length === vals.length && off <= 1.5,
+            { ticks: vals.length, lines: lines.length, maxOffset: +off.toFixed(1) });
+    }
 
     const pre = document.createElement('pre');
     pre.id = 'lm-probe';

@@ -2642,4 +2642,20 @@ describe('components/charts — measured axis layout', () => {
             document.documentElement.style.fontSize = prev;
         }
     });
+    it('#57 horizontal bars: the category column is measured and capped, a y title is pinned', () => {
+        // pixel alignment of ticks vs gridlines is asserted in .probe/probe-chart.ts;
+        // here: the offsets the value rows share with the plot
+        stubMeasure(0.55);
+        const long = ['A fairly long category name number one', 'A fairly long category name number two', 'Short item'];
+        h = t(Chart, { type: 'bar', horizontal: true, categories: long, series: [{ name: 'S', data: [480, 310, 125] }] });
+        let st = styleN(h.query('.lm-chart-plotblock')!);
+        expect(st).toContain('--lm-ycats-w:150px'); // the cap, not the full name
+        expect(st).not.toContain('--lm-ytitle-w');
+        h.unmount();
+        h = t(Chart, { type: 'bar', horizontal: true, categories: ['Alpha', 'Beta'], yaxis: { title: 'Category' }, series: [{ name: 'S', data: [4, 3] }] });
+        st = styleN(h.query('.lm-chart-plotblock')!);
+        // 'Alpha' = 5 * 0.55 * 12.8 = 35.2px → 36 + 14
+        expect(st).toContain('--lm-ycats-w:50px');
+        expect(st).toMatch(/--lm-ytitle-w:\d+px/);
+    });
 });

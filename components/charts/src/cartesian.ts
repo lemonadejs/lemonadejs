@@ -9,6 +9,9 @@ import { PALETTES, fillVar, fontPx, fontSpec, isStrokeMarker, markerStroke, outl
 import { DEFAULT_CHART_FONT, fixedScale, lerpColor, measureMaxWidth, niceExtent, niceScale, parseX, polyPath, smoothPath, stepPath, timeTicks } from './helpers';
 import { fit } from './trend';
 
+/** What the renderers assume until the chart font is read (index.ts). */
+const DEFAULT_FONT_METRICS = { fontSize: 16, fontFamily: DEFAULT_CHART_FONT, rootFontSize: 16 };
+
 /** The value-axis gutters, sized from the measured tick text: the left one
  *  (--lm-chart-gutter, 44px in CSS) and the right one (--lm-chart-gutter-r,
  *  40px). A gutter is only written when its ticks need more than the CSS
@@ -18,7 +21,7 @@ import { fit } from './trend';
 export const gutterVars = (m: Model, ctx: RenderCtx, leftShown: boolean, leftLabels: string[],
     rightShown = false, rightLabels: string[] = []): { style: string | false; right: number } => {
     const vars: Record<string, string> = {};
-    const fm = ctx.fontMetrics.value || { fontSize: 16, fontFamily: DEFAULT_CHART_FONT, rootFontSize: 16 };
+    const fm = ctx.fontMetrics.value || DEFAULT_FONT_METRICS;
     // the tick sits 8px off the plot edge; 4px more keeps it off the title
     const need = (labels: string[], key: 'ylabels' | 'y2labels'): number => {
         const spec = fontSpec(m.fonts, key, fm, key === 'y2labels' ? 'ylabels' : undefined);
@@ -837,8 +840,11 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
 
     // ---- horizontal orientation: categories on the y-axis, values on x ----
     if (horizontal) {
-        const yK = fontPx(m.fonts, 'ylabels', 12.8) / 12.8;
-        const ycatsW = Math.min(150 * yK, Math.max(48, maxChars * 7.5 * yK + 14));
+        // the category column fits the longest name, measured (it is held at
+        // this width; a longer name than the cap ends in an ellipsis)
+        const ySpec = fontSpec(m.fonts, 'ylabels', ctx.fontMetrics.value || DEFAULT_FONT_METRICS);
+        const yNames = Array.from({ length: n }, (_, i) => (m.categories[i] != null ? String(m.categories[i]) : ''));
+        const ycatsW = Math.min(150 * (ySpec.px / 12.8), Math.max(48, Math.ceil(measureMaxWidth(yNames, ySpec.font, ySpec.px)) + 14));
         const vticks = [...ticks].reverse(); // lo → hi, left to right
         // value tick row of one scale (lo → hi, left to right); the top one
         // is the x2axis (the axis: 'right' series)
@@ -848,8 +854,11 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
         // an axis with no visible series is not drawn
         const topScale = topOnly ? primary : dualH ? secondary : null;
         const showBottom = !topOnly;
+        // a y-axis title takes a pinned width beside the categories, and the
+        // value rows are offset by it too, so each tick stays on its gridline
+        const ytitleW = m.ytitle ? Math.ceil(fontSpec(m.fonts, 'ytitle', ctx.fontMetrics.value || DEFAULT_FONT_METRICS).px * 1.4) + 2 : 0;
         return html`<div class="lm-chart-plotblock" data-orient="h"
-            style="${css({ '--lm-ycats-w': (m.ylabels ? ycatsW : 0) + 'px' })}">
+            style="${css({ '--lm-ycats-w': (m.ylabels ? ycatsW : 0) + 'px', '--lm-ytitle-w': ytitleW ? ytitleW + 'px' : undefined })}">
             ${topScale && m.x2title ? html`<div class="lm-chart-xtitle lm-chart-xtitle-h lm-chart-x2title">${m.x2title}</div>` : false}
             ${topScale && m.x2labels ? valueRow(topScale, true) : false}
             <div class="lm-chart-harea">
