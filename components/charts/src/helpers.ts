@@ -45,15 +45,27 @@ const niceNum = (x: number, round: boolean): number => {
     return nf * Math.pow(10, exp);
 };
 
+/** The round step for ~`count` intervals over [min, max], widened (to the
+ *  next round step) while it would take more than `maxSteps` intervals —
+ *  never below 1, or 2 when the range crosses zero (zero stays a tick). */
+const niceStep = (min: number, max: number, count: number, maxSteps?: number): number => {
+    let step = niceNum((max - min) / count, true);
+    if (maxSteps == null) return step;
+    const limit = Math.max(maxSteps, min < 0 && max > 0 ? 2 : 1);
+    for (let i = 0; i < 20 && Math.ceil(max / step - 1e-9) - Math.floor(min / step + 1e-9) > limit; i++) step = niceNum(step * 1.01, false);
+    return step;
+};
+
 /**
  * A readable axis covering [min, max] with round tick steps, including a zero
  * baseline when the data crosses it. Returns the bounds + descending ticks.
+ * `maxSteps` caps the interval count (a short plot, see bars()).
  */
-export const niceScale = (min: number, max: number, count = 4): { lo: number; hi: number; ticks: number[] } => {
+export const niceScale = (min: number, max: number, count = 4, maxSteps?: number): { lo: number; hi: number; ticks: number[] } => {
     if (min > 0) min = 0;          // bars always include the zero baseline
     if (max < 0) max = 0;
     if (min === max) max = min + 1; // avoid a zero-height range
-    const step = niceNum((max - min) / count, true);
+    const step = niceStep(min, max, count, maxSteps);
     const lo = Math.floor(min / step) * step;
     const hi = Math.ceil(max / step) * step;
     const ticks: number[] = [];
@@ -154,9 +166,9 @@ export const plain = (n: number, dec: number | null | undefined, group: boolean)
 };
 
 /** A nice axis spanning [min,max] WITHOUT forcing zero (for scatter x/y). */
-export const niceExtent = (min: number, max: number, count = 5): { lo: number; hi: number; ticks: number[] } => {
+export const niceExtent = (min: number, max: number, count = 5, maxSteps?: number): { lo: number; hi: number; ticks: number[] } => {
     if (min === max) { min -= 0.5; max += 0.5; }
-    const step = niceNum((max - min) / count, true);
+    const step = niceStep(min, max, count, maxSteps);
     const lo = Math.floor(min / step) * step;
     const hi = Math.ceil(max / step) * step;
     const ticks: number[] = [];

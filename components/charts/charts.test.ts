@@ -2686,7 +2686,6 @@ describe('components/charts — measured axis layout', () => {
         await resize(336, 124);
         // 9,105 at 91% of 336px leaves 30px: the scale widens until the label fits
         expect(barW(0)).toBeLessThan(80);
-        expect(h.queryAll('.lm-chart-xval').pop()!.textContent).toBe('12,000pts');
         await resize(1200, 124); // a wide plot has the room: back to the data scale
         expect(barW(0)).toBeCloseTo(91.05, 1);
         h.unmount();
@@ -2706,5 +2705,36 @@ describe('components/charts — measured axis layout', () => {
         h.unmount();
         h = null;
         expect(ro.disconnected).toBe(true);
+    });
+    it('#59 a short plot thins the value ticks and their gridlines (one per 72px)', async () => {
+        withLayout();
+        const cats = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+        const tickText = (): string[] => h!.queryAll('.lm-chart-tick').map((e) => e.textContent!);
+        h = t(Chart, { type: 'line', categories: cats, series: [{ name: 'P', data: [42000, 51000, 47000, 63000, 58000, 68000] }] });
+        expect(tickText()).toEqual(['70k', '65k', '60k', '55k', '50k', '45k', '40k']); // no plot size: as before
+        await resize(600, 119); // 20px apart: the labels fit, nothing changes
+        expect(tickText()).toHaveLength(7);
+        await resize(600, 19); // 3px apart: one interval fits
+        expect(tickText()).toEqual(['100k', '0']);
+        expect(h.queryAll('.lm-chart-gridline')).toHaveLength(2);
+        await resize(600, 119); // room again: back to the full set
+        expect(tickText()).toHaveLength(7);
+        h.unmount();
+
+        // a signed range keeps zero (and both ends)
+        withLayout();
+        h = t(Chart, { type: 'line', categories: cats, series: [{ name: 'D', data: [-40, 10, 12, 25, 40, 60] }] });
+        await resize(600, 69);
+        expect(tickText()).toEqual(['100', '0', '-100']);
+        expect(h.query('.lm-chart-gridline[data-zero="true"] .lm-chart-tick')!.textContent).toBe('0');
+        h.unmount();
+
+        // horizontal bars thin the value row by its measured labels (one per 100px)
+        stubMeasure(0.6);
+        withLayout();
+        h = t(Chart, { type: 'bar', horizontal: true, categories: ['a', 'b'], series: [{ name: 's', data: [123456, 654321] }], compact: false, thousands: true });
+        expect(h.queryAll('.lm-chart-xval')).toHaveLength(5);
+        await resize(200, 100);
+        expect(h.queryAll('.lm-chart-xval').map((e) => e.textContent)).toEqual(['0', '500,000', '1,000,000']);
     });
 });

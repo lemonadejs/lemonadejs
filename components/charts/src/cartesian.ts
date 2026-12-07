@@ -248,7 +248,24 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
         return [reqLo, reqHi];
     };
 
-    const buildScale = (sset: NormSeries[], useY: boolean, fixedK: number | null, rev: boolean, plotW = 0): Scale => {
+    // a short plot: ticks closer than their labels need are thinned, the
+    // gridlines with them, to the Highcharts spacing (tickPixelInterval:
+    // one per 72px up the value axis, 100px across a horizontal one)
+    const tickFont = fontSpec(m.fonts, horizontal ? 'xlabels' : 'ylabels', ctx.fontMetrics.value || DEFAULT_FONT_METRICS);
+    const crowded = (t: number[], len: number): boolean => {
+        if (t.length < 3) return false;
+        const gap = len / (t.length - 1);
+        return horizontal
+            ? gap < measureMaxWidth(t.map((v) => fmt(v)), tickFont.font, tickFont.px) + 4
+            : gap < tickFont.px * 1.2;
+    };
+    type Ticks = { lo: number; hi: number; ticks: number[] };
+    const thin = (sc: Ticks, len: number, remake: (maxSteps: number) => Ticks): Ticks =>
+        (len > 0 && crowded(sc.ticks, len) ? remake(Math.max(1, Math.floor(len / (horizontal ? 100 : 72)))) : sc);
+
+    const buildScale = (sset: NormSeries[], useY: boolean, fixedK: number | null, rev: boolean, box: { w: number; h: number } | null = null): Scale => {
+        const plotW = horizontal && box ? box.w : 0;
+        const len = box ? (horizontal ? box.w : box.h) : 0;
         let dmin = 0;
         let dmax = 0;
         const setBars = stacked ? sset.filter((s) => s.type === 'bar') : [];
@@ -331,14 +348,17 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
             // pure line set: a zero-free extent (niceScale would re-anchor
             // the axis at zero); ticks come back ascending → flip for the
             // top-down gridline rows
-            const sc = niceExtent(dmin, dmax, 4);
+            const sc = thin(niceExtent(dmin, dmax, 4), len, (k) => niceExtent(dmin, dmax, 4, k));
             lo = sc.lo; hi = sc.hi; ticks = [...sc.ticks].reverse();
         } else {
-            let sc = niceScale(dmin, dmax);
+            let a = dmin;
+            let b = dmax;
             if (horizontal && !stacked && plotW > 0) {
-                const [reqLo, reqHi] = labelRoom(sset, sc.lo, sc.hi, rev, plotW);
-                if (reqLo < sc.lo || reqHi > sc.hi) sc = niceScale(Math.min(dmin, reqLo), Math.max(dmax, reqHi));
+                const sc0 = niceScale(a, b);
+                const [reqLo, reqHi] = labelRoom(sset, sc0.lo, sc0.hi, rev, plotW);
+                if (reqLo < sc0.lo || reqHi > sc0.hi) { a = Math.min(a, reqLo); b = Math.max(b, reqHi); }
             }
+            const sc = thin(niceScale(a, b), len, (k) => niceScale(a, b, 4, k));
             lo = sc.lo; hi = sc.hi; ticks = sc.ticks;
         }
         const range = hi - lo || 1;
@@ -356,11 +376,10 @@ export const bars = (mFull: Model, ctx0: RenderCtx): View => {
 
     const primarySet = dualH || (hasRight && !stackedArea) ? vis.filter((s) => s.axis !== 'right') : vis;
     const box = ctx.plotSize();
-    const primary = buildScale(primarySet, true, null, valueReverse, horizontal && box ? box.w : 0);
-    // the value-label room depends on the plot width: re-render when it moves the scale
-    if (horizontal && !stacked && vis.some((s) => showLabels(s, m))) {
-        ctx.fit((w) => { const sc = buildScale(primarySet, true, null, valueReverse, w); return sc.lo + ':' + sc.hi; });
-    }
+    const primary = buildScale(primarySet, true, null, valueReverse, box);
+    // the value-label room and the tick count depend on the plot size:
+    // re-render when it changes the scale
+    ctx.fit((w, h) => buildScale(primarySet, true, null, valueReverse, w > 0 && h > 0 ? { w, h } : null).ticks.join());
     const secondary = hasRight || dualH
         ? buildScale(vis.filter((s) => s.axis === 'right'), false, primary.ticks.length - 1, horizontal ? m.x2reverse : m.y2reverse)
         : null;

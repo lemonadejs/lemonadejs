@@ -47,6 +47,10 @@ const App: Component = () => html`<div style="padding:20px;display:flex;flex-dir
     <div id="c-hlabels" style="height:220px;width:390px"><${Chart} type="bar" horizontal labels animate="${false}"
         valuesuffix="pts" thousands compact="${false}" categories="${['Alpha', 'Beta', 'Gamma', 'Delta']}"
         series="${[{ name: 'Points', data: [9105, 8802, 8604, 401] }]}" /></div>
+    <div id="c-short"><${Chart} type="line" height="${120}" animate="${false}" categories="${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']}"
+        series="${[{ name: 'Points', data: [42000, 51000, 47000, 63000, 58000, 68000] }]}" /></div>
+    <div id="c-short-signed"><${Chart} type="line" height="${170}" animate="${false}" categories="${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']}"
+        series="${[{ name: 'Delta', data: [-40, 10, 12, 25, 40, 60] }]}" /></div>
 </div>`;
 
 const mouse = (el: Element, type: string, x: number, y: number): void =>
@@ -159,6 +163,15 @@ const run = async (): Promise<void> => {
     const hlRight = r(hlC.querySelector('.lm-chart')).right;
     const hlOut = [...hlC.querySelectorAll('.lm-chart-value')].filter((v) => r(v).right > hlRight + 0.5).map((v) => v.textContent);
     log('horizontal value labels inside the chart', hlOut.length === 0, { outside: hlOut });
+
+    // 10. short plots: value tick labels do not overlap; zero stays (#59)
+    for (const id of ['c-short', 'c-short-signed']) {
+        const c = document.getElementById(id)!;
+        const tk = [...c.querySelectorAll('.lm-chart-tick')].map(r);
+        const overlaps = tk.slice(1).filter((b, i) => b.top < tk[i].bottom - 0.5).length;
+        log(id + ': value ticks do not overlap', tk.length >= 2 && overlaps === 0, { ticks: tk.length, overlaps });
+    }
+    log('short signed plot keeps the zero gridline', !!document.querySelector('#c-short-signed .lm-chart-gridline[data-zero="true"]'), {});
 
     const pre = document.createElement('pre');
     pre.id = 'lm-probe';

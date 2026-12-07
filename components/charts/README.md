@@ -158,6 +158,10 @@ the values on `xaxis`; the category column fits the longest name, up to
 (the gridlines, the title and the scale stay). The left and right value
 axes are as wide as their longest tick label, measured in its font
 (44px and 40px at least: `--lm-chart-gutter` and `--lm-chart-gutter-r`).
+When a plot is too short (or a horizontal one too narrow) for its tick
+labels, the auto scale takes fewer, wider steps, one per 72px up the axis
+(100px across), like Highcharts' `tickPixelInterval`; the gridlines go
+with them and zero stays. `ymin`/`ymax`/`ystep` keep their ticks.
 
 `grid` on `xaxis` styles the vertical lines and on `yaxis` the
 horizontal ones: `{ show, color, width, dash }`, with `dash` `'dashed'`,
