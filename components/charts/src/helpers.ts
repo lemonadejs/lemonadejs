@@ -93,10 +93,26 @@ const hexRgb = (h: string): number[] => {
     const s = h.replace('#', '');
     return [0, 2, 4].map((i) => parseInt(s.slice(i, i + 2) || '0', 16));
 };
+/** A colour as [r, g, b, a]: '#rgb', '#rrggbb', '#rrggbbaa', 'rgb(…)' or
+ *  'rgba(…)'; null for anything else (a name, a variable). */
+export const parseColor = (c: string): [number, number, number, number] | null => {
+    const s = String(c || '').trim();
+    if (/^#[0-9a-f]{3}$/i.test(s) || /^#[0-9a-f]{6}$/i.test(s)) { const [r, g, b] = hexRgb(s); return [r, g, b, 1]; }
+    if (/^#[0-9a-f]{8}$/i.test(s)) { const [r, g, b] = hexRgb(s.slice(0, 7)); return [r, g, b, parseInt(s.slice(7), 16) / 255]; }
+    const m = s.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+%?))?\s*\)$/i);
+    if (!m) return null;
+    const a = m[4] == null ? 1 : m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+    return [Number(m[1]), Number(m[2]), Number(m[3]), Math.max(0, Math.min(1, a))];
+};
+
+/** The colour a share `t` of the way from `a` to `b` (hex, rgb or rgba; a
+ *  translucent end gives a translucent blend). */
 export const lerpColor = (a: string, b: string, t: number): string => {
-    const A = hexRgb(a);
-    const B = hexRgb(b);
-    return 'rgb(' + A.map((v, i) => Math.round(v + (B[i] - v) * t)).join(',') + ')';
+    const A = parseColor(a) || [...hexRgb(a), 1];
+    const B = parseColor(b) || [...hexRgb(b), 1];
+    const rgb = [0, 1, 2].map((i) => Math.round(A[i] + (B[i] - A[i]) * t));
+    const alpha = A[3] + (B[3] - A[3]) * t;
+    return alpha < 0.999 ? 'rgba(' + rgb.join(',') + ',' + Math.round(alpha * 1000) / 1000 + ')' : 'rgb(' + rgb.join(',') + ')';
 };
 
 /** Readable text colour (dark/white) for a solid `rgb()`/hex background. */

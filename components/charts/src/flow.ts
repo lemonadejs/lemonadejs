@@ -55,6 +55,12 @@ const flowData = (m: Model): { links: FlowLink[]; nodes: FlowNode[]; index: Map<
         node(e.p.to).in += e.p.value;
     }
     for (const n of nodes) n.total = Math.max(n.in, n.out);
+    // a point with a name and no ends describes a node: its colour
+    for (const p of pts) {
+        if (p.gap || p.from !== '' || p.to !== '' || !p.name || !p.owncolor) continue;
+        const ix = index.get(p.name);
+        if (ix != null) nodes[ix].color = p.owncolor;
+    }
     return { links, nodes, index };
 };
 
@@ -123,7 +129,7 @@ export const sankeyChart = (m: Model, ctx: RenderCtx): View => {
         const d = `M ${f2(xa)} ${f2(sy)} C ${f2(mx)} ${f2(sy)}, ${f2(mx)} ${f2(ty)}, ${f2(xb)} ${f2(ty)} ` +
             `L ${f2(xb)} ${f2(ty + h)} C ${f2(mx)} ${f2(ty + h)}, ${f2(mx)} ${f2(sy + h)}, ${f2(xa)} ${f2(sy + h)} Z`;
         const tip = (ev: MouseEvent): void => ctx.showTip(ev, e.p.from + ' → ' + e.p.to,
-            [{ name: '', value: ctx.fmt(e.p.value), color: nodes[a].color }]);
+            [{ name: '', value: ctx.fmt(e.p.value), color: nodes[a].color, raw: e.p.value, data: e.p.data }]);
         return html`<path class="lm-chart-sankey-link" d="${d}" style="${css({ fill: nodes[a].color })}"
             data-kb="${kbLink === e ? 'true' : false}"
             onmousemove="${tip}" ontouchstart="${tip}" onmouseleave="${ctx.hideTip}"
@@ -316,6 +322,100 @@ export const chordChart = (m: Model, ctx: RenderCtx): View => {
             <svg class="lm-chart-pie" viewBox="0 0 100 100" aria-hidden="true">${ribbons}${arcs}</svg>
             ${labels}
             ${kbLink ? kbTip(kbLink.p.from + ' → ' + kbLink.p.to, ctx.fmt(kbLink.p.value), nodes[index.get(kbLink.p.from) as number].color) : false}
+        </div>
+    </div>`;
+};
+
+/* ----- network: nodes joined by weighted links, laid out by a spring model -----
+   Links are `{ from, to, value }`; a point with a `name` and no ends is a
+   node on its own terms (`{ name, value, color }`: its size and colour).
+   The layout is deterministic: the nodes start on a circle in their order
+   and a fixed number of spring / repulsion steps settles them. */
+export const networkChart = (m: Model, ctx: RenderCtx): View => {
+    const pts = (m.series[0] ? m.series[0].points : []).filter((p) => !p.gap);
+    const links = pts.filter((p) => p.from !== '' && p.to !== '');
+    const own = new Map(pts.filter((p) => p.from === '' && p.to === '' && p.name).map((p) => [p.name, p]));
+    const names: string[] = [];
+    const seen = new Set<string>();
+    const add = (n: string): void => { if (!seen.has(n)) { seen.add(n); names.push(n); } };
+    own.forEach((_, n) => add(n));
+    for (const l of links) { add(l.from); add(l.to); }
+    const N = names.length;
+    if (!N) return html`<div class="lm-chart-network"></div>`;
+    const ix = new Map(names.map((n, i) => [n, i]));
+    const degree = new Array(N).fill(0);
+    for (const l of links) { degree[ix.get(l.from) as number] += l.value || 1; degree[ix.get(l.to) as number] += l.value || 1; }
+    const weight = names.map((n, i) => { const p = own.get(n); return p && p.value > 0 ? p.value : degree[i] || 1; });
+    const wMax = Math.max(...weight);
+    const W = 160;
+    const H = 100;
+    const radius = weight.map((w) => 2.2 + Math.sqrt(w / wMax) * 4.3);
+    // spring layout (Fruchterman-Reingold), cooled over a fixed number of steps
+    const x = names.map((_, i) => W / 2 + Math.cos((i / N) * Math.PI * 2) * W * 0.3);
+    const y = names.map((_, i) => H / 2 + Math.sin((i / N) * Math.PI * 2) * H * 0.3);
+    const k = Math.sqrt((W * H) / N) * 0.62;
+    const lMax = Math.max(1, ...links.map((l) => l.value || 1));
+    for (let step = 0; step < 220; step++) {
+        const dx = new Array(N).fill(0);
+        const dy = new Array(N).fill(0);
+        for (let a = 0; a < N; a++) for (let b = a + 1; b < N; b++) {
+            let ux = x[a] - x[b];
+            let uy = y[a] - y[b];
+            let d = Math.hypot(ux, uy);
+            if (d < 0.01) { ux = 0.01 * (a - b); uy = 0.013; d = Math.hypot(ux, uy); }
+            const f = (k * k) / d;
+            dx[a] += (ux / d) * f; dy[a] += (uy / d) * f;
+            dx[b] -= (ux / d) * f; dy[b] -= (uy / d) * f;
+        }
+        for (const l of links) {
+            const a = ix.get(l.from) as number;
+            const b = ix.get(l.to) as number;
+            if (a === b) continue;
+            const ux = x[a] - x[b];
+            const uy = y[a] - y[b];
+            const d = Math.hypot(ux, uy) || 0.01;
+            // a heavier link pulls its two nodes closer
+            const f = ((d * d) / k) * (0.6 + 0.4 * ((l.value || 1) / lMax));
+            dx[a] -= (ux / d) * f; dy[a] -= (uy / d) * f;
+            dx[b] += (ux / d) * f; dy[b] += (uy / d) * f;
+        }
+        const temp = 9 * (1 - step / 220) + 0.15;
+        for (let i = 0; i < N; i++) {
+            // a pull to the middle keeps unlinked groups in the frame
+            dx[i] += (W / 2 - x[i]) * 0.9; dy[i] += (H / 2 - y[i]) * 0.9;
+            const d = Math.hypot(dx[i], dy[i]) || 0.01;
+            x[i] = Math.max(8, Math.min(W - 8, x[i] + (dx[i] / d) * Math.min(d, temp)));
+            y[i] = Math.max(8, Math.min(H - 10, y[i] + (dy[i] / d) * Math.min(d, temp)));
+        }
+    }
+    const color = (i: number): string => { const p = own.get(names[i]); return (p && p.owncolor) || m.palette[i % m.palette.length]; };
+    const hot = ctx.hover.value;
+    const linkViews = links.map((l) => {
+        const a = ix.get(l.from) as number;
+        const b = ix.get(l.to) as number;
+        const tip = (e: MouseEvent): void => ctx.showTip(e, l.from + ' — ' + l.to, [{ name: '', value: ctx.fmt(l.value), color: l.owncolor || 'var(--lm-chart-muted)', raw: l.value, data: l.data }]);
+        return html`<line class="lm-chart-network-link" x1="${x[a].toFixed(2)}" y1="${y[a].toFixed(2)}" x2="${x[b].toFixed(2)}" y2="${y[b].toFixed(2)}"
+            style="${css({ stroke: l.owncolor || undefined, 'stroke-width': (0.35 + ((l.value || 1) / lMax) * 1.6).toFixed(2) })}"
+            data-dim="${hot && hot !== l.from && hot !== l.to ? 'true' : false}"
+            onmousemove="${tip}" onmouseleave="${ctx.hideTip}" />`;
+    });
+    const nodeViews = names.map((n, i) => {
+        const p = own.get(n);
+        const tip = (e: MouseEvent): void => {
+            ctx.hover.value = n;
+            ctx.showTip(e, n, [{ name: '', value: ctx.fmt(weight[i]), color: color(i), raw: weight[i], data: p ? p.data : undefined }]);
+        };
+        return html`<circle class="lm-chart-network-node" cx="${x[i].toFixed(2)}" cy="${y[i].toFixed(2)}" r="${radius[i].toFixed(2)}"
+            style="${css({ fill: color(i) })}" data-dim="${hot && hot !== n && !links.some((l) => (l.from === hot && l.to === n) || (l.to === hot && l.from === n)) ? 'true' : false}"
+            onmousemove="${tip}" onmouseleave="${() => { ctx.hideTip(); ctx.hover.value = null; }}"
+            onclick="${() => { if (p) ctx.fire(p, 0, i); }}" />`;
+    });
+    const labels = m.labels ? names.map((n, i) => html`<span class="lm-chart-network-label"
+        style="${css({ left: ((x[i] / W) * 100).toFixed(2) + '%', top: (((y[i] + radius[i] + 1) / H) * 100).toFixed(2) + '%' })}">${(own.get(n) && own.get(n)!.label) || n}</span>`) : [];
+    return html`<div class="lm-chart-network">
+        <div class="lm-chart-network-scene">
+            <svg class="lm-chart-network-svg" viewBox="${'0 0 ' + W + ' ' + H}" aria-hidden="true">${linkViews}${nodeViews}</svg>
+            ${labels}
         </div>
     </div>`;
 };

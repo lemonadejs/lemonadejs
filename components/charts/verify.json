@@ -535,6 +535,110 @@
             "pass": true
         },
         {
+            "name": "prop tooltipvalueformat",
+            "pass": true
+        },
+        {
+            "name": "prop tooltipvalueformat (live state)",
+            "pass": true
+        },
+        {
+            "name": "prop labeloverlap",
+            "pass": true
+        },
+        {
+            "name": "prop labeloverlap (live state)",
+            "pass": true
+        },
+        {
+            "name": "prop tooltipcontainer",
+            "pass": true
+        },
+        {
+            "name": "prop tooltipcontainer (live state)",
+            "pass": true
+        },
+        {
+            "name": "prop tooltipnote",
+            "pass": true
+        },
+        {
+            "name": "prop tooltipnote (live state)",
+            "pass": true
+        },
+        {
+            "name": "prop labelfont",
+            "pass": true
+        },
+        {
+            "name": "prop labelfont (live state)",
+            "pass": true
+        },
+        {
+            "name": "prop headerrow",
+            "pass": true
+        },
+        {
+            "name": "prop headerrow (live state)",
+            "pass": true
+        },
+        {
+            "name": "prop stacktotals",
+            "pass": true
+        },
+        {
+            "name": "prop stacktotals (live state)",
+            "pass": true
+        },
+        {
+            "name": "prop totalformat",
+            "pass": true
+        },
+        {
+            "name": "prop totalformat (live state)",
+            "pass": true
+        },
+        {
+            "name": "prop stackreverse",
+            "pass": true
+        },
+        {
+            "name": "prop stackreverse (live state)",
+            "pass": true
+        },
+        {
+            "name": "prop slicelabels",
+            "pass": true
+        },
+        {
+            "name": "prop slicelabels (live state)",
+            "pass": true
+        },
+        {
+            "name": "prop gauge",
+            "pass": true
+        },
+        {
+            "name": "prop gauge (live state)",
+            "pass": true
+        },
+        {
+            "name": "prop colorstops",
+            "pass": true
+        },
+        {
+            "name": "prop colorstops (live state)",
+            "pass": true
+        },
+        {
+            "name": "prop coloraxis",
+            "pass": true
+        },
+        {
+            "name": "prop coloraxis (live state)",
+            "pass": true
+        },
+        {
             "name": "prop drilldown",
             "pass": true
         },

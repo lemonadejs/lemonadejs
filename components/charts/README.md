@@ -2,7 +2,7 @@
 
 LemonadeJS charts block — 35 chart types from one data definition, responsive with no resize code.
 
-**✓ verified** — 139 contract checks · framework-agnostic · zero dependencies
+**✓ verified** — 165 contract checks · framework-agnostic · zero dependencies
 
 ## Overview
 
@@ -30,7 +30,7 @@ html`<${Charts} type="bar" title="Sales" categories="${categories}" series="${se
 | Radial | `radar`, `radialbar`, `polararea`, `gauge` |
 | Points and distributions | `scatter`, `bubble`, `packedbubble`, `boxplot`, `heatmap` |
 | Financial | `candlestick`, `ohlc` |
-| Flows and relations | `sankey`, `chord`, `arcdiagram` |
+| Flows and relations | `sankey`, `chord`, `arcdiagram`, `network` |
 | Text | `wordcloud` |
 
 A treemap whose points carry `parent` (`{ name, parent, value }`, one per
@@ -225,6 +225,66 @@ Each font field is the CSS variable `--lm-chart-<el>-size`, `-color`,
 `legend`, `legendtitle`, `xtitle`, `ytitle`, `y2title`, `xlabels`,
 `ylabels` or `y2labels`, so a stylesheet can set them too.
 
+### Figures, labels and scales set by the caller
+
+A bar takes its point's own `color` over its series' (one series, a
+colour per category), and `legend: { items: 'points' }` then lists the
+categories, each in its colour, instead of the one series.
+
+`legend.maxsize` is how far the legend grows before it scrolls: its
+height above or below the plot (64px by default), its width beside it;
+`'none'` shows every entry, as a printed chart needs.
+
+`headerrow: { title, values, font }` writes a second figure for each
+category: a row above the columns, or a column beside horizontal bars,
+one value per category in the order of `categories`.
+
+`stacktotals` writes the sum of each stack past its end (not on a 100%
+stack). `stackreverse` makes the first series end the stack (the top of
+a column) instead of starting it; the legend keeps its order.
+
+`labelfont` is the font of the value labels (`--lm-chart-values-*`), and
+a series' `labelcolor` the colour of its own, e.g. white or near-black
+against the segment a stacked label sits in.
+
+On a value axis, `format: (n) => string` writes the ticks, apart from
+`valueformat`: an axis in plain numbers under labels with a unit.
+
+Under the columns, `xaxis.labelmode` lays the category labels out:
+`'auto'` (flat when they fit, else wrapped or angled), `'horizontal'`,
+`'rotated'` (45°), `'vertical'` (90°), `'staggered'` (two rows) or
+`'wrap'` (as many lines as needed). A forced layout shows the label
+whole; `truncate` cuts it with an ellipsis. `labelstep` shows every
+n-th label. `labelarea` is the share of the chart the labels take, in
+percent: of its height on `xaxis`, of its width on `yaxis` with
+`horizontal` (the names wrap in it).
+
+In the tooltip, `tooltipvalueformat: (n, row) => string` prints the
+value (the exact one, say, where the label is rounded) and
+`tooltipnote: (row) => string` adds a muted line under a row. `row` is
+`{ name, value, color, raw, data }`: `raw` the number and `data` the
+entry of `series[].data` as it was given, so a point can carry what the
+note needs (`{ value: 31, count: 56, base: 180 }`).
+
+Pie: `slicelabels: { value, position, names, center }` — `value` is
+`'percent'` (the share of the ring) or `'value'` (the slice's own,
+formatted); `position` is `'auto'` (a chip on the big slices, the name
+outside), `'inside'` (on the slice, no chip, no connector) or
+`'outside'` (on a connector); `names: false` leaves the names to the
+legend; `center: false` hides the total in a donut.
+
+Gauge: `gauge: { solid, startangle, endangle, thickness, ticks }` —
+`solid` is a filled arc with no needle and no tick ring; the angles are
+in degrees, 0 up, clockwise (default -135 to 135); `thickness` is a
+percentage of the radius; `ticks` is `'all'`, `'ends'` (the two bounds
+under the ends of the arc) or `'none'`. `colorstops: [{ value, color }]`
+colours the value by threshold, blended between two stops.
+
+Heatmap: `coloraxis: { min, max, mincolor, maxcolor }` sets the ends of
+the colour scale and their colours (unset: the data's range and a tint
+of the series colour). The row names take the width of the longest, up
+to a third of the chart, and wrap.
+
 ### Updating
 
 The chart is derived from its props. Assign a new array to `series` or
@@ -269,7 +329,7 @@ state for a two-way live wire. Attribute strings are coerced to the declared typ
 
 | Prop | Type | Default | Description |
 |---|---|---|---|
-| `type` | string | `"bar"` | bar \| stackedbar \| line \| stackedarea \| streamgraph \| pie \| scatter \| bubble \| radar \| radialbar \| polararea \| gauge \| funnel \| pyramid \| waterfall \| bullet \| lollipop \| dumbbell \| histogram \| heatmap \| candlestick \| ohlc \| boxplot \| arearange \| columnrange \| treemap \| sunburst \| icicle \| sankey \| chord \| arcdiagram \| packedbubble \| pareto \| wordcloud \| pictogram (aka pictorial/isotype/waffle) |
+| `type` | string | `"bar"` | bar \| stackedbar \| line \| stackedarea \| streamgraph \| pie \| scatter \| bubble \| radar \| radialbar \| polararea \| gauge \| funnel \| pyramid \| waterfall \| bullet \| lollipop \| dumbbell \| histogram \| heatmap \| candlestick \| ohlc \| boxplot \| arearange \| columnrange \| treemap \| sunburst \| icicle \| sankey \| chord \| arcdiagram \| network \| packedbubble \| pareto \| wordcloud \| pictogram (aka pictorial/isotype/waffle) |
 | `series` | array | — | [{ name, data, color? }]; pie: one ring per series (the first outermost) |
 | `categories` | array | — | x-axis labels (bar/stacked) / slice names (pie) |
 | `title` | any | — | heading above the plot: string \| { text, font } |
@@ -334,7 +394,20 @@ state for a two-way live wire. Attribute strings are coerced to the declared typ
 | `compact` | boolean | `true` | compact numbers (1.2k/3.4M); false = full numbers |
 | `thousands` | boolean | `false` | group full numbers with separators (1,234) when not compact |
 | `decimals` | number | — | fixed decimal places (unset = auto) |
-| `tooltipformat` | function | — | ({ title, rows }) => string; custom tooltip body |
+| `tooltipformat` | function | — | ({ title, rows }) => string \| { html }; custom tooltip body (a string is text; { html } is trusted markup; '' shows none) |
+| `tooltipvalueformat` | function | — | (n, row) => string; the value in the tooltip (unset = as the value labels); row = { name, value, color, raw, data } |
+| `labeloverlap` | boolean | `false` | value labels may be written over each other (default: a label that would fall on one already written is not shown) |
+| `tooltipcontainer` | string | `''` | '' the tooltip lives in the chart (cut by a container that clips it) \| 'body': in a layer over the page, never cut, kept inside the window |
+| `tooltipnote` | function | — | (row) => string; a muted line under a tooltip row (row.data = the entry of series[].data behind it) |
+| `labelfont` | object | — | the value labels' font { size?, color?, family?, bold?, italic? } |
+| `headerrow` | object | — | bars: a row of figures above the columns (beside the rows when horizontal) { title?, values, font? } — one value per category |
+| `stacktotals` | boolean | `false` | stackedbar: the total of each stack at its end (not on a 100% stack) |
+| `totalformat` | function | — | (n) => string; the text of a stack total (unset = as the value labels) |
+| `stackreverse` | boolean | `false` | stackedbar: the first series ends the stack (top / right) instead of starting it; the legend keeps its order |
+| `slicelabels` | object | — | pie: { value?: 'percent' \| 'value', position?: 'auto' \| 'inside' \| 'outside', names?, center? } |
+| `gauge` | object | — | gauge: { solid?, startangle?, endangle?, thickness?, ticks?: 'all' \| 'ends' \| 'none' } |
+| `colorstops` | array | — | gauge: [{ value, color }] the colour of the value by threshold, interpolated between two stops |
+| `coloraxis` | object | — | heatmap: the colour scale { min?, max?, mincolor?, maxcolor? } |
 | `drilldown` | object | — | { [category\|slice]: { series, categories?, type?, title? } } |
 
 ## Events

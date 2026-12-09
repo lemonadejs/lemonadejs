@@ -234,6 +234,49 @@
         "tooltipformat": {
             "type": "function"
         },
+        "tooltipvalueformat": {
+            "type": "function"
+        },
+        "labeloverlap": {
+            "type": "boolean",
+            "default": false
+        },
+        "tooltipcontainer": {
+            "type": "string",
+            "default": ""
+        },
+        "tooltipnote": {
+            "type": "function"
+        },
+        "labelfont": {
+            "type": "object"
+        },
+        "headerrow": {
+            "type": "object"
+        },
+        "stacktotals": {
+            "type": "boolean",
+            "default": false
+        },
+        "totalformat": {
+            "type": "function"
+        },
+        "stackreverse": {
+            "type": "boolean",
+            "default": false
+        },
+        "slicelabels": {
+            "type": "object"
+        },
+        "gauge": {
+            "type": "object"
+        },
+        "colorstops": {
+            "type": "array"
+        },
+        "coloraxis": {
+            "type": "object"
+        },
         "drilldown": {
             "type": "object"
         }

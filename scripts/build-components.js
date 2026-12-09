@@ -44,6 +44,28 @@ const main = async function () {
         await esbuild.build({ ...shared, format: 'esm', outfile: path.join(dist, 'index.mjs') });
         await esbuild.build({ ...shared, format: 'cjs', outfile: path.join(dist, 'index.js') });
 
+        // A block with src/react.ts also ships a SELF-CONTAINED React build:
+        // the LemonadeJS core is bundled in (React stays external), so a host
+        // app needs neither `lemonadejs` nor a matching major of it.
+        const reactEntry = path.join(base, 'src', 'react.ts');
+        if (fs.existsSync(reactEntry)) {
+            const standalone = {
+                entryPoints: [reactEntry],
+                bundle: true,
+                target: 'es2020',
+                external: ['react'],
+                alias: { 'lemonadejs/react': path.join(root, 'src', 'react.ts'), lemonadejs: path.join(root, 'src', 'index.ts') },
+                define: { __DEV__: 'false' },
+            };
+            await esbuild.build({ ...standalone, format: 'esm', outfile: path.join(dist, 'react.mjs') });
+            await esbuild.build({ ...standalone, format: 'cjs', outfile: path.join(dist, 'react.js') });
+            fs.writeFileSync(path.join(dist, 'react.d.ts'),
+                "import type { ForwardRefExoticComponent, RefAttributes } from 'react';\n" +
+                "export declare const ChartsReact: ForwardRefExoticComponent<Record<string, unknown> & RefAttributes<Record<string, (...args: unknown[]) => unknown>>>;\n" +
+                "export declare const PALETTES: Record<string, string[]>;\n" +
+                "export default ChartsReact;\n");
+        }
+
         const css = path.join(base, 'src', 'style.css');
         if (fs.existsSync(css)) {
             fs.copyFileSync(css, path.join(dist, 'style.css'));

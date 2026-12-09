@@ -3,8 +3,8 @@
  * gauge, radialbar, polararea and funnel/pyramid.
  */
 import { css, html, type View } from 'lemonadejs';
-import { PALETTES, fillVar, showLabels, type Model, type NormPoint, type RenderCtx } from './model';
-import { R, annulus, f, kbKeydown, niceScale, polar, roundedRing, textOn, wedge } from './helpers';
+import { PALETTES, fillVar, fontSpec, showLabels, type Model, type NormPoint, type RenderCtx } from './model';
+import { DEFAULT_CHART_FONT, R, annulus, f, kbKeydown, lerpColor, measureMaxWidth, measureTextWidth, niceScale, parseColor, polar, roundedRing, textOn, wedge } from './helpers';
 import { lineColor, markerStyle } from './cartesian';
 
 /** Inline tip for the keyboard-active mark (the radial twin of the
@@ -103,7 +103,7 @@ export const radarChart = (m: Model, ctx: RenderCtx): View => {
         }
         for (const e of solid) {
             const cat = m.categories[e.i] != null ? m.categories[e.i] : '';
-            const tip = (ev: MouseEvent): void => ctx.showTip(ev, s.name, [{ name: cat, value: ctx.fmt(e.v), color: s.color, border: s.bordercolor }]);
+            const tip = (ev: MouseEvent): void => ctx.showTip(ev, s.name, [{ name: cat, value: ctx.fmt(e.v), color: s.color, border: s.bordercolor, raw: e.v, data: s.points[e.i] ? s.points[e.i].data : undefined }]);
             if (custom && s.markers !== false) {
                 markers.push(html`<span class="lm-chart-marker" data-shape="${s.marker || false}"
                     style="${markerStyle(s, { left: e.xy[0].toFixed(2) + '%', top: e.xy[1].toFixed(2) + '%' })}"
@@ -120,7 +120,8 @@ export const radarChart = (m: Model, ctx: RenderCtx): View => {
     // category labels (HTML overlay, fixed px) unless raxis.labels is off
     const labels = ra.labels ? Array.from({ length: cats }, (_, i) => {
         const [x, y] = at(i, RR + 8);
-        return html`<span class="lm-chart-radar-label" style="${css({ left: x.toFixed(2) + '%', top: y.toFixed(2) + '%' })}"
+        return html`<span class="lm-chart-radar-label" data-mid="${Math.abs(x - 50) < 12 ? 'true' : false}"
+            style="${css({ left: x.toFixed(2) + '%', top: y.toFixed(2) + '%' })}"
             >${m.categories[i] != null ? m.categories[i] : ''}</span>`;
     }) : [];
     // ring values up the 12-o'clock spoke (the radial axis labels):
@@ -348,30 +349,48 @@ export const polarareaChart = (m: Model, ctx: RenderCtx): View => {
 
 /* ----- gauge (SVG arc) ----- */
 export const gaugeChart = (m: Model, ctx: RenderCtx): View => {
-    const value = m.series[0] && m.series[0].points[0] ? m.series[0].points[0].value : 0;
+    const p0 = m.series[0] && m.series[0].points[0];
+    const value = p0 ? p0.value : 0;
     const min = m.ymin != null ? m.ymin : 0;
     const max = m.ymax != null ? m.ymax : 100;
     const f = max > min ? Math.max(0, Math.min(1, (value - min) / (max - min))) : 0;
-    const r = 40;
-    // 270° arc: start bottom-left (225°), sweep clockwise to bottom-right (135°)
-    const A0 = 225;
-    const span = 270;
+    const g = m.gauge;
+    // the arc: from `startangle` over `span` degrees, clockwise, 0 = up
+    // (default 270°: bottom-left round to bottom-right). `thickness` is a
+    // share of the outer radius; the arc is drawn as a stroke on its mid radius
+    const A0 = ((g.start % 360) + 360) % 360;
+    const span = g.span;
+    const thick = g.thickness != null ? (44.5 * g.thickness) / 100 : 9;
+    const r = g.thickness != null ? 44.5 - thick / 2 : 40;
     const arc = (from: number, to: number): string => {
         const [x0, y0] = polar(from, r);
         const [x1, y1] = polar(to, r);
-        const sweep = (to - from + 360) % 360;
-        return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${sweep > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+        return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
     };
-    const color = m.series[0] && m.series[0].color || PALETTES.lemonade[0];
+    // colorstops: the value takes the colour of its threshold, blended
+    // between two stops (below the first / past the last: that stop's own)
+    const stopColor = (): string => {
+        const st = m.colorstops;
+        if (!st.length) return '';
+        if (value <= st[0].value) return st[0].color;
+        for (let i = 1; i < st.length; i++) {
+            if (value <= st[i].value) {
+                const t = (value - st[i - 1].value) / (st[i].value - st[i - 1].value || 1);
+                return parseColor(st[i - 1].color) && parseColor(st[i].color) ? lerpColor(st[i - 1].color, st[i].color, t) : st[i].color;
+            }
+        }
+        return st[st.length - 1].color;
+    };
+    const color = stopColor() || (p0 && p0.owncolor) || (m.series[0] && m.series[0].color) || PALETTES.lemonade[0];
     const rawBands = (m.plotbands || []).filter((b) => b && b.from != null && b.to != null);
-    const hasBands = rawBands.length > 0;
+    const hasBands = rawBands.length > 0 && !g.solid;
     // With zones: bands form the WIDE coloured ring + a needle points at the value.
     // Without zones: a gray track + a coloured progress arc.
     const bandEls = rawBands.map((b) => {
         const bf = max > min ? Math.max(0, Math.min(1, (b.from - min) / (max - min))) : 0;
         const bt = max > min ? Math.max(0, Math.min(1, (b.to - min) / (max - min))) : 0;
         return html`<path d="${arc(A0 + bf * span, A0 + bt * span)}" fill="none"
-            style="${css({ stroke: b.color || 'rgba(99,110,130,0.25)' })}" stroke-width="9" stroke-linecap="butt" />`;
+            style="${css({ stroke: b.color || 'rgba(99,110,130,0.25)' })}" stroke-width="${thick}" stroke-linecap="butt" />`;
     });
     const valueAngle = A0 + f * span;
     const [nx, ny] = polar(valueAngle, r - 4);
@@ -379,17 +398,26 @@ export const gaugeChart = (m: Model, ctx: RenderCtx): View => {
     // marks + value labels on the nice-scale ticks
     const angleOf = (v: number): number => A0 + (max > min ? (v - min) / (max - min) : 0) * span;
     const scaleTicks = niceScale(min, max).ticks.filter((t) => t >= min - 1e-9 && t <= max + 1e-9);
-    const minorTicks = Array.from({ length: 41 }, (_, k) => {
+    const minorTicks = g.solid ? [] : Array.from({ length: 41 }, (_, k) => {
         const a = A0 + (k / 40) * span;
         const [x0, y0] = polar(a, r - 8);
         const [x1, y1] = polar(a, k % 8 === 0 ? r - 4.5 : r - 6.5);
         return html`<line class="lm-chart-gauge-tickline" data-major="${k % 8 === 0 ? 'true' : false}"
             x1="${x0.toFixed(2)}" y1="${y0.toFixed(2)}" x2="${x1.toFixed(2)}" y2="${y1.toFixed(2)}" />`;
     });
-    const tickLabels = scaleTicks.map((t) => {
-        const [x, y] = polar(angleOf(t), r + 8);
-        return html`<span class="lm-chart-gauge-tick" style="${css({ left: x.toFixed(2) + '%', top: y.toFixed(2) + '%' })}">${ctx.fmt(t)}</span>`;
-    });
+    // ticks 'ends': the two bounds, written under the two ends of the arc
+    const tickLabels = g.ticks === 'none' ? [] : g.ticks === 'ends'
+        ? [min, max].map((t) => {
+            const [x, y] = polar(angleOf(t), r);
+            return html`<span class="lm-chart-gauge-tick" data-end="true" style="${css({ left: x.toFixed(2) + '%', top: (y + thick / 2 + 4).toFixed(2) + '%' })}">${String(t)}</span>`;
+        })
+        : scaleTicks.map((t) => {
+            const [x, y] = polar(angleOf(t), r + thick / 2 + 3.5);
+            return html`<span class="lm-chart-gauge-tick" style="${css({ left: x.toFixed(2) + '%', top: y.toFixed(2) + '%' })}">${ctx.fmt(t)}</span>`;
+        });
+    const cap = g.solid ? 'butt' : 'round';
+    const tip = (e: MouseEvent): void => ctx.showTip(e, (p0 && p0.name) || (m.series[0] ? m.series[0].name : ''),
+        [{ name: '', value: ctx.fmt(value), color, raw: value, data: p0 ? p0.data : undefined }]);
     const svg = hasBands
         ? html`<svg class="lm-chart-pie" viewBox="0 0 100 100" aria-hidden="true">
             ${bandEls}${minorTicks}
@@ -397,14 +425,15 @@ export const gaugeChart = (m: Model, ctx: RenderCtx): View => {
             <circle cx="50" cy="50" r="3.5" class="lm-chart-gauge-hub" />
         </svg>`
         : html`<svg class="lm-chart-pie" viewBox="0 0 100 100" aria-hidden="true">
-            <path d="${arc(A0, A0 + span)}" fill="none" class="lm-chart-gauge-track" stroke-width="9" stroke-linecap="round" />
-            <path d="${arc(A0, valueAngle)}" fill="none" style="${css({ stroke: color })}" stroke-width="9" stroke-linecap="round" />
+            <path d="${arc(A0, A0 + span)}" fill="none" class="lm-chart-gauge-track" stroke-width="${thick}" stroke-linecap="${cap}" />
+            ${f > 0 ? html`<path d="${arc(A0, valueAngle)}" fill="none" pathLength="1" class="lm-chart-gauge-arc" style="${css({ stroke: color })}" stroke-width="${thick}" stroke-linecap="${cap}"
+                onmousemove="${tip}" onmouseleave="${ctx.hideTip}" />` : false}
             ${minorTicks}
         </svg>`;
     return html`<div class="lm-chart-pie-core">
         <div class="lm-chart-pie-area">
             ${svg}${m.labels ? tickLabels : false}
-            <div class="lm-chart-gauge-center">
+            <div class="lm-chart-gauge-center" data-solid="${g.solid ? 'true' : false}">
                 <div class="lm-chart-gauge-value">${ctx.fmt(value)}</div>
                 ${m.series[0] && m.series[0].name ? html`<div class="lm-chart-gauge-name">${m.series[0].name}</div>` : false}
             </div>
@@ -429,18 +458,38 @@ export const funnelChart = (m: Model, ctx: RenderCtx): View => {
         const d = `${(50 - wTop).toFixed(2)},${yTop.toFixed(2)} ${(50 + wTop).toFixed(2)},${yTop.toFixed(2)} ` +
             `${(50 + wBot).toFixed(2)},${yBot.toFixed(2)} ${(50 - wBot).toFixed(2)},${yBot.toFixed(2)}`;
         return html`<polygon class="lm-chart-funnel-seg" points="${d}" style="${css({ fill: palette[i] })}"
-            onmousemove="${(e: MouseEvent) => ctx.showTip(e, p.name || '', [{ name: '', value: ctx.fmt(p.value), color: palette[i] }])}"
+            onmousemove="${(e: MouseEvent) => ctx.showTip(e, p.name || '', [{ name: '', value: ctx.fmt(p.value), color: palette[i], raw: p.value, data: p.data }])}"
             onmouseleave="${ctx.hideTip}" />`;
     });
+    // A label sits inside its step when the step holds it at its mid-height
+    // (the text measured; the funnel is 440px wide at most, 300px taken
+    // as the usual), in white or near-black against the step's colour; else
+    // outside, right of the step's WIDER end, so it never lies on the slope.
+    const fm = ctx.fontMetrics.value || { fontSize: 16, fontFamily: DEFAULT_CHART_FONT, rootFontSize: 16 };
     const labels = pts.map((p, i) => {
-        // narrow segments → label outside to the right (dark), else centred (white)
-        const narrow = half(p.value) < 16;
+        const text = p.label || (p.name ? p.name + ': ' : '') + ctx.fmt(p.value);
+        const wTop = half(p.value);
+        const wBot = half(i + 1 < pts.length ? pts[i + 1].value : p.value);
+        const need = ((measureTextWidth(text, '600 11px ' + fm.fontFamily, 11) + 14) / 300) * 100 / 2;
+        // (the label sits at the step's mid-height, where the step is as wide as the mean of its two ends)
+        const narrow = (wTop + wBot) / 2 < need;
         return html`<div class="lm-chart-funnel-label" data-out="${narrow ? 'true' : false}"
-            style="${css({ top: ((i + 0.5) / n) * 100 + '%', left: narrow ? (50 + half(p.value) + 2) + '%' : '50%' })}"
-            >${(p.name ? p.name + ': ' : '') + ctx.fmt(p.value)}</div>`;
+            style="${css(narrow
+                ? { top: ((i + 0.5) / n) * 100 + '%', left: (50 + Math.max(wTop, wBot) + 2) + '%' }
+                : { top: ((i + 0.5) / n) * 100 + '%', left: '50%', color: textOn(palette[i]), textShadow: textOn(palette[i]) === '#ffffff' ? undefined : 'none' })}"
+            >${text}</div>`;
     });
+    // the labels beside the funnel need their width at its right
+    const outW = Math.max(0, ...pts.map((p, i) => {
+        const text = p.label || (p.name ? p.name + ': ' : '') + ctx.fmt(p.value);
+        const wTop = half(p.value);
+        const wBot = half(i + 1 < pts.length ? pts[i + 1].value : p.value);
+        const w = measureTextWidth(text, '500 11px ' + fm.fontFamily, 11);
+        // how far past the funnel's right edge (50 + 46 units of a 300px funnel) the label ends
+        return (wTop + wBot) / 2 < ((w + 14) / 300) * 50 ? Math.ceil(w + 10 - ((46 - Math.max(wTop, wBot) - 2) / 100) * 300) : 0;
+    }));
     return html`<div class="lm-chart-pie-core">
-        <div class="lm-chart-funnel">
+        <div class="lm-chart-funnel" style="${outW > 0 ? css({ width: 'calc(100% - ' + outW + 'px)', marginRight: outW + 'px' }) : false}">
             <svg class="lm-chart-pie" viewBox="0 0 100 100" preserveAspectRatio="none">${segs}</svg>
             ${labels}
         </div>
@@ -511,7 +560,7 @@ export const pie = (m: Model, ctx: RenderCtx): View => {
         sl.p.value + ' (' + sl.percent + '%)';
     // several rings: the tooltip names the ring (series) as the row
     const sliceTip = (e: MouseEvent, sl: Slice): void =>
-        ctx.showTip(e, sl.p.name || '—', [{ name: multi ? m.series[sl.si].name : '', value: tipText(sl), color: sl.p.color, border: borderOf(sl) }]);
+        ctx.showTip(e, sl.p.name || '—', [{ name: multi ? m.series[sl.si].name : '', value: tipText(sl), color: sl.p.color, border: borderOf(sl), raw: sl.p.value, data: sl.p.data }]);
 
     // ---- keyboard navigation: arrows roam slices (outer ring first), Enter/Space activates ----
     // (the cartesian roving model; the focusable container sits OUTSIDE the
@@ -568,6 +617,9 @@ export const pie = (m: Model, ctx: RenderCtx): View => {
     const insideLabels: View[] = [];
     const outsideLabels: View[] = [];
     const leaders: View[] = [];
+    const sl2 = m.slicelabels;
+    const outsideTexts: string[] = [];
+    const outside: Array<{ ax: number; ay: number; bx: number; by: number; y: number; side: number; text: string }> = [];
     for (const r of rings) {
         if (showLabels(r.ser, m)) {
             // chips need room: a thin ring (several of them) goes without
@@ -576,43 +628,73 @@ export const pie = (m: Model, ctx: RenderCtx): View => {
             for (const sl of r.drawn) {
                 if (sl.frac < 0.015) continue; // invisible sliver: no label
                 const mid = (sl.start + sl.end) / 2;
-                const chip = chips && sl.frac >= 0.05;
+                // slicelabels: the text is the share or the slice's own value;
+                // 'inside' writes it on the slice (no chip, no connector),
+                // 'outside' on a connector, 'auto' a chip plus the name outside
+                const text = sl.p.label || (sl2.value === 'value' ? ctx.fmt(sl.p.value) : sl.percent + '%');
+                const chip = sl2.position !== 'outside' && chips && sl.frac >= 0.05;
                 if (chip) {
                     const [lx, ly] = polar(mid, labelR);
                     const darkSlice = textOn(sl.p.color) === '#ffffff';
-                    insideLabels.push(html`<span class="lm-chart-pie-label" style="${css({
-                        left: lx.toFixed(2) + '%',
-                        top: ly.toFixed(2) + '%',
-                        background: darkSlice ? '#1f2329' : '#ffffff',
-                        color: darkSlice ? '#ffffff' : '#333333',
-                    })}">${sl.percent + '%'}</span>`);
+                    insideLabels.push(html`<span class="lm-chart-pie-label" data-plain="${sl2.position === 'inside' ? 'true' : false}" style="${css(sl2.position === 'inside'
+                        ? { left: lx.toFixed(2) + '%', top: ly.toFixed(2) + '%', color: r.ser.labelcolor || textOn(sl.p.color) }
+                        : {
+                            left: lx.toFixed(2) + '%',
+                            top: ly.toFixed(2) + '%',
+                            background: darkSlice ? '#1f2329' : '#ffffff',
+                            color: darkSlice ? '#ffffff' : '#333333',
+                        })}">${text}</span>`);
                 }
-                if (r.si !== 0) continue;
+                if (r.si !== 0 || sl2.position === 'inside') continue;
+                // names left to the legend: only a slice without a chip is labelled outside
+                if (!sl2.names && chip) continue;
                 const [ax, ay] = polar(mid, R - 1);   // connector start (slice edge)
                 const [bx, by] = polar(mid, R + 5);   // radial elbow
                 const side = bx < 50 ? -1 : 1;        // horizontal stub direction
-                const ex = bx + side * 3.5;
-                leaders.push(html`<polyline class="lm-chart-leader"
-                    points="${ax.toFixed(2)},${ay.toFixed(2)} ${bx.toFixed(2)},${by.toFixed(2)} ${ex.toFixed(2)},${by.toFixed(2)}" />`);
-                outsideLabels.push(html`<span class="lm-chart-pie-olabel" data-side="${side < 0 ? 'l' : 'r'}"
-                    style="${css({ left: (ex + side).toFixed(2) + '%', top: by.toFixed(2) + '%' })}"
-                    >${(sl.p.name || ctx.fmt(sl.p.value)) + (chip ? '' : ' · ' + sl.percent + '%')}</span>`);
+                const outText = sl2.names ? (sl.p.name || ctx.fmt(sl.p.value)) + (chip ? '' : ' · ' + text) : text;
+                outsideTexts.push(outText);
+                outside.push({ ax, ay, bx, by, y: by, side, text: outText });
             }
         }
     }
+    // Neighbouring thin slices would write their labels on top of each other:
+    // on each side the labels keep a line's distance, top to bottom (a 12px
+    // line on a pie about 200px tall), and a column that would leave the
+    // bottom moves up as a whole. The connector ends where its label went.
+    const lineGap = 6.6;
+    for (const dir of [-1, 1]) {
+        const col = outside.filter((o) => o.side === dir).sort((p, q) => p.y - q.y);
+        for (let i = 1; i < col.length; i++) if (col[i].y - col[i - 1].y < lineGap) col[i].y = col[i - 1].y + lineGap;
+        const over = col.length ? col[col.length - 1].y - 108 : 0;
+        if (over > 0) for (const o of col) o.y -= over;
+        for (let i = col.length - 2; i >= 0; i--) if (col[i + 1].y - col[i].y < lineGap) col[i].y = col[i + 1].y - lineGap;
+    }
+    for (const o of outside) {
+        const ex = o.bx + o.side * 3.5;
+        leaders.push(html`<polyline class="lm-chart-leader"
+            points="${o.ax.toFixed(2)},${o.ay.toFixed(2)} ${o.bx.toFixed(2)},${o.y.toFixed(2)} ${ex.toFixed(2)},${o.y.toFixed(2)}" />`);
+        outsideLabels.push(html`<span class="lm-chart-pie-olabel" data-side="${o.side < 0 ? 'l' : 'r'}"
+            style="${css({ left: (ex + o.side).toFixed(2) + '%', top: o.y.toFixed(2) + '%' })}"
+            >${o.text}</span>`);
+    }
 
     // Donut centre shows the total (one ring only: with several, whose?)
-    const center = donut && m.labels && !multi
+    const center = donut && m.labels && !multi && sl2.center
         ? html`<div class="lm-chart-donut-center">${ctx.fmt(total)}</div>`
         : false;
 
-    return html`<div class="lm-chart-pie-core">
+    // the labels outside the pie need room around it: beside it as wide as
+    // the longest (160px at most), above and below a line and a half
+    const fm = ctx.fontMetrics.value || { fontSize: 16, fontFamily: DEFAULT_CHART_FONT, rootFontSize: 16 };
+    const outSpec = fontSpec(m.fonts, 'values', fm, undefined, 0.7, true);
+    const padX = outsideTexts.length ? Math.max(40, Math.min(190, Math.ceil(measureMaxWidth(outsideTexts, outSpec.font, outSpec.px)) + 46)) : 0;
+    return html`<div class="lm-chart-pie-core" style="${padX ? css({ padding: Math.ceil(outSpec.px * 1.6) + 'px ' + padX + 'px' }) : false}">
         <div class="lm-chart-pie-area" tabindex="${nKb ? '0' : false}"
             role="${nKb ? 'application' : false}"
             aria-label="${nKb ? kbLabel : false}"
             onkeydown="${kbKey}"
             onblur="${() => { if (ctx.kb.value != null) ctx.kb.value = null; }}">${center}
-            <svg class="lm-chart-pie" viewBox="0 0 100 100" aria-hidden="true">${
+            <svg class="lm-chart-pie lm-chart-pie-wide" viewBox="-14 -14 128 128" aria-hidden="true">${
                 !anyData ? false : wedges
             }${!anyData ? false : leaders}</svg>${
                 !anyData ? false : insideLabels

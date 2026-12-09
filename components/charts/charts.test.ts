@@ -130,7 +130,7 @@ describe('components/charts', () => {
             xaxis: { labels: false }, yaxis: { labels: false } });
         expect(handle.query('.lm-chart-ycats')).toBeNull();
         expect(handle.query('.lm-chart-xvalues')).toBeNull();
-        expect(styleN(handle.query('.lm-chart-plotblock')!)).toContain('--lm-ycats-w:0px');
+        expect(styleN(handle.query('.lm-chart-plotblock')!)).toContain('--lm-ycats-w:var(--lm-chart-pad-r)');
     });
 
     it('axis labels: scatter, waterfall and boxplot honour labels: false', () => {
@@ -2243,13 +2243,13 @@ describe('components/charts', () => {
     });
 
     it('palette: named built-in colours the bars; custom colors override it', () => {
-        // classic[0] = #4e79a7 → rgb(78,121,167)
+        // classic[0] = #4d6c9b → rgb(77,108,155)
         handle = t(Chart, { type: 'bar', categories: ['A'], palette: 'classic', series: [{ data: [1] }] });
-        expect(styleN(handle.query('.lm-chart-bar')!)).toContain('background:rgb(78, 121, 167)');
+        expect(styleN(handle.query('.lm-chart-bar')!)).toContain('background:rgb(77, 108, 155)');
         handle.unmount();
-        // category10[0] = #1f77b4 → rgb(31,119,180)
+        // category10[0] = #278bbb → rgb(39,139,187)
         handle = t(Chart, { type: 'bar', categories: ['A'], palette: 'category10', series: [{ data: [1] }] });
-        expect(styleN(handle.query('.lm-chart-bar')!)).toContain('background:rgb(31, 119, 180)');
+        expect(styleN(handle.query('.lm-chart-bar')!)).toContain('background:rgb(39, 139, 187)');
         handle.unmount();
         // custom colors win over the named palette
         handle = t(Chart, {
@@ -2712,13 +2712,21 @@ describe('components/charts — measured axis layout', () => {
         const tickText = (): string[] => h!.queryAll('.lm-chart-tick').map((e) => e.textContent!);
         h = t(Chart, { type: 'line', categories: cats, series: [{ name: 'P', data: [42000, 51000, 47000, 63000, 58000, 68000] }] });
         expect(tickText()).toEqual(['70k', '65k', '60k', '55k', '50k', '45k', '40k']); // no plot size: as before
-        await resize(600, 119); // 20px apart: the labels fit, nothing changes
-        expect(tickText()).toHaveLength(7);
+        // 119px tall: the ticks still fit; the scale now ends a step higher, so
+        // the value label above the highest point (68k) stays inside the plot
+        await resize(600, 119);
+        expect(tickText()).toEqual(['80k', '70k', '60k', '50k', '40k']);
         await resize(600, 19); // 3px apart: one interval fits
         expect(tickText()).toEqual(['100k', '0']);
         expect(h.queryAll('.lm-chart-gridline')).toHaveLength(2);
         await resize(600, 119); // room again: back to the full set
-        expect(tickText()).toHaveLength(7);
+        expect(tickText()).toHaveLength(5);
+        h.unmount();
+        // without value labels nothing sits above the points: the scale hugs the data
+        withLayout();
+        h = t(Chart, { type: 'line', labels: false, categories: cats, series: [{ name: 'P', data: [42000, 51000, 47000, 63000, 58000, 68000] }] });
+        await resize(600, 119);
+        expect(tickText()).toEqual(['70k', '65k', '60k', '55k', '50k', '45k', '40k']);
         h.unmount();
 
         // a signed range keeps zero (and both ends)
@@ -2789,7 +2797,8 @@ describe('components/charts — measured axis layout', () => {
         withLayout();
         h = bar(['A very long first category name', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
         await resize(346, 140);
-        expect(Number(styleN(h.query('.lm-chart-plotblock')!).match(/--lm-chart-gutter:(\d+)px/)![1])).toBeGreaterThan(100);
+        // (an angled label runs 38% of the chart's height at most: past it, an ellipsis — the gutter makes room for that much)
+        expect(Number(styleN(h.query('.lm-chart-plotblock')!).match(/--lm-chart-gutter:(\d+)px/)![1])).toBeGreaterThan(80);
     });
     it('#57 long horizontal category names wrap to two lines when every row has the room', async () => {
         stubMeasure(0.45); // 5.8px per character: the long names break into two lines of 142px
@@ -2804,10 +2813,579 @@ describe('components/charts — measured axis layout', () => {
         expect(wrap()).toBeNull();
         h.unmount();
 
-        // a name that needs three lines: one line for all, with an ellipsis
+        // a name that needs three lines wraps when a row holds three (72px rows)…
         withLayout();
         h = t(Chart, { type: 'bar', horizontal: true, categories: [long[0] + ' with even more words in it', 'b'], series: [{ name: 'S', data: [2, 1] }] });
         await resize(490, 144);
+        expect(wrap()).toBe('true');
+        // …and where a row holds only two (44px rows), one line for all, with an ellipsis
+        await resize(490, 88);
         expect(wrap()).toBeNull();
+    });
+});
+
+describe('components/charts — figures, labels and scales set by the caller', () => {
+    const styleOf = (sel: string, i = 0): string => styleN(handle!.queryAll(sel)[i]);
+    const hover = (sel: string): void => {
+        handle!.query(sel)!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 50, clientY: 50 }));
+    };
+
+    it('a bar takes its point\'s own colour over its series\'', () => {
+        handle = t(Chart, { type: 'bar', categories: ['A', 'B'], series: [{ name: 'S', color: '#111111', data: [{ value: 3, color: '#aa0000' }, 2] }] });
+        expect(styleOf('.lm-chart-bar', 0)).toMatch(/background:\s?(#aa0000|rgb\(170, 0, 0\))/);
+        expect(styleOf('.lm-chart-bar', 1)).toMatch(/background:\s?(#111111|rgb\(17, 17, 17\))/);
+    });
+
+    it('legend.items "points": one informative entry per bar, in its colour', () => {
+        handle = t(Chart, {
+            type: 'bar', categories: ['A', 'B', 'C'], legend: { items: 'points' },
+            series: [{ name: 'S', data: [{ value: 3, color: '#aa0000' }, { value: 2, color: '#00aa00' }, null] }],
+        });
+        const items = handle.queryAll('.lm-chart-legend-item');
+        expect(items.map((e) => e.textContent!.trim())).toEqual(['A', 'B']);
+        expect(items[0].getAttribute('data-static')).toBe('true');
+        expect(styleN(items[1].querySelector('.lm-chart-swatch')!)).toMatch(/#00aa00|rgb\(0, 170, 0\)/);
+        handle.unmount();
+        // two series: the legend lists the series as usual
+        handle = t(Chart, { type: 'bar', categories: ['A'], legend: { items: 'points' }, series: [{ name: 'S1', data: [1] }, { name: 'S2', data: [2] }] });
+        expect(handle.queryAll('.lm-chart-legend-item').map((e) => e.textContent!.trim())).toEqual(['S1', 'S2']);
+    });
+
+    it('headerrow: a figure per category above its column, beside its row when horizontal', () => {
+        const def = { type: 'bar', categories: ['A', 'B', 'C'], series: [{ name: 'S', data: [1, 2, 3] }],
+            headerrow: { title: 'Mean', values: ['3.4', 2.9, null], font: { color: '#123456' } } };
+        handle = t(Chart, def);
+        expect(handle.query('.lm-chart-headrow-title')!.textContent).toBe('Mean');
+        expect(handle.queryAll('.lm-chart-headrow .lm-chart-headcell').map((e) => e.textContent)).toEqual(['3.4', '2.9', '']);
+        expect(styleN(handle.query('.lm-chart')!)).toContain('--lm-chart-headerrow-color:#123456');
+        expect(handle.query('.lm-chart-headcol')).toBeNull();
+        handle.unmount();
+        handle = t(Chart, { ...def, horizontal: true });
+        expect(handle.query('.lm-chart-headrow')).toBeNull();
+        expect(handle.queryAll('.lm-chart-headcol .lm-chart-headcell').map((e) => e.textContent)).toEqual(['3.4', '2.9', '']);
+        expect(handle.query('.lm-chart-headcol-title')!.textContent).toBe('Mean');
+        expect(styleN(handle.query('.lm-chart-plotblock')!)).toMatch(/--lm-headcol-w:\d+px/);
+        handle.unmount();
+        // no row without values
+        handle = t(Chart, { type: 'bar', categories: ['A'], series: [{ name: 'S', data: [1] }], headerrow: { title: 'Mean' } });
+        expect(handle.query('.lm-chart-headrow')).toBeNull();
+    });
+
+    it('stacktotals: the sum of each stack at its end; none on a 100% stack', () => {
+        const def = { type: 'stackedbar', categories: ['A', 'B'], ymax: 10, stacktotals: true,
+            series: [{ name: 'S1', data: [1, 2] }, { name: 'S2', data: [3, 4] }] };
+        handle = t(Chart, def);
+        expect(handle.queryAll('.lm-chart-stacktotal').map((e) => e.textContent)).toEqual(['4', '6']);
+        expect(styleOf('.lm-chart-stacktotal', 0)).toContain('bottom:40%');
+        handle.unmount();
+        handle = t(Chart, { ...def, horizontal: true });
+        expect(styleOf('.lm-chart-stacktotal', 1)).toMatch(/left:\s?[\d.]+%/);
+        handle.unmount();
+        handle = t(Chart, { ...def, stackmode: 'percent' });
+        expect(handle.query('.lm-chart-stacktotal')).toBeNull();
+        handle.unmount();
+        handle = t(Chart, { ...def, stacktotals: false });
+        expect(handle.query('.lm-chart-stacktotal')).toBeNull();
+    });
+
+    it('stackreverse: the first series ends the stack, the legend keeps its order', () => {
+        const def = { type: 'stackedbar', categories: ['A'], ymax: 10, series: [{ name: 'S1', color: '#aa0000', data: [2] }, { name: 'S2', color: '#00aa00', data: [3] }] };
+        const bottomOf = (color: RegExp): number => {
+            const el = handle!.queryAll('.lm-chart-bar').find((b) => color.test(styleN(b)))!;
+            return parseFloat(styleN(el).match(/bottom:\s?([\d.]+)%/)![1]);
+        };
+        handle = t(Chart, def);
+        expect(bottomOf(/#aa0000|rgb\(170, 0, 0\)/)).toBe(0);
+        expect(bottomOf(/#00aa00|rgb\(0, 170, 0\)/)).toBe(20);
+        handle.unmount();
+        handle = t(Chart, { ...def, stackreverse: true });
+        expect(bottomOf(/#00aa00|rgb\(0, 170, 0\)/)).toBe(0);
+        expect(bottomOf(/#aa0000|rgb\(170, 0, 0\)/)).toBe(30);
+        expect(handle.queryAll('.lm-chart-legend-item').map((e) => e.textContent!.trim())).toEqual(['S1', 'S2']);
+    });
+
+    it('labelfont and a series\' labelcolor style the value labels', () => {
+        handle = t(Chart, {
+            type: 'stackedbar', categories: ['A'], labelfont: { size: 11, bold: false },
+            series: [{ name: 'S1', data: [5], labelcolor: '#1f1f1e' }, { name: 'S2', data: [5] }],
+        });
+        const root = styleN(handle.query('.lm-chart')!);
+        expect(root).toContain('--lm-chart-values-size:11px');
+        expect(root).toContain('--lm-chart-values-weight:normal');
+        const values = handle.queryAll('.lm-chart-value');
+        expect(styleN(values[0])).toMatch(/color:\s?(#1f1f1e|rgb\(31, 31, 30\))/);
+        expect(values[1].getAttribute('style')).toBeNull();
+    });
+
+    it('an axis\' format writes its ticks; the value labels keep the value format', () => {
+        handle = t(Chart, {
+            type: 'bar', categories: ['A'], series: [{ name: 'S', data: [40] }],
+            valueformat: (n: number) => (n === 0 ? '' : n + '%'),
+            yaxis: { format: (n: number) => 'y' + n },
+        });
+        const ticks = handle.queryAll('.lm-chart-tick').map((e) => e.textContent);
+        expect(ticks.length).toBeGreaterThan(1);
+        expect(ticks.every((x) => /^y\d+$/.test(x!))).toBe(true);
+        expect(ticks).toContain('y0');
+        expect(handle.query('.lm-chart-value')!.textContent).toBe('40%');
+        handle.unmount();
+        handle = t(Chart, { type: 'bar', horizontal: true, categories: ['A'], series: [{ name: 'S', data: [40] }], xaxis: { format: (n: number) => 'x' + n } });
+        expect(handle.queryAll('.lm-chart-xval').every((e) => /^x\d+$/.test(e.textContent!))).toBe(true);
+    });
+
+    it('xaxis.labelmode lays the category labels out; labelstep shows every n-th', () => {
+        const def = (xaxis: Record<string, unknown>) => ({ type: 'bar', categories: ['One', 'Two', 'Three', 'Four'], series: [{ name: 'S', data: [1, 2, 3, 4] }], xaxis });
+        const axis = (): Element => handle!.query('.lm-chart-xaxis')!;
+        handle = t(Chart, def({ labelmode: 'rotated' }));
+        expect(axis().getAttribute('data-rotate')).toBe('true');
+        expect(styleN(axis())).toContain('--lm-cat-angle:-45deg');
+        handle.unmount();
+        handle = t(Chart, def({ labelmode: 'vertical' }));
+        expect(styleN(axis())).toContain('--lm-cat-angle:-90deg');
+        expect(axis().getAttribute('data-vertical')).toBe('true');
+        handle.unmount();
+        handle = t(Chart, def({ labelmode: 'wrap' }));
+        expect(axis().getAttribute('data-rotate')).toBeNull();
+        expect(axis().getAttribute('data-wrap')).toBe('all');
+        handle.unmount();
+        handle = t(Chart, def({ labelmode: 'staggered' }));
+        expect(axis().getAttribute('data-stagger')).toBe('true');
+        expect(axis().getAttribute('data-loose')).toBe('true'); // shown whole
+        handle.unmount();
+        handle = t(Chart, def({ labelmode: 'staggered', truncate: true }));
+        expect(axis().getAttribute('data-loose')).toBeNull();
+        handle.unmount();
+        handle = t(Chart, def({ labelmode: 'horizontal', labelstep: 2 }));
+        expect(handle.queryAll('.lm-chart-cat-label').map((e) => e.textContent)).toEqual(['One', '', 'Three', '']);
+        handle.unmount();
+        // the default is untouched
+        handle = t(Chart, def({}));
+        expect(axis().getAttribute('data-rotate')).toBeNull();
+        expect(axis().getAttribute('data-wrap')).toBeNull();
+        expect(axis().getAttribute('data-stagger')).toBeNull();
+        expect(axis().getAttribute('data-loose')).toBeNull();
+    });
+
+    it('labelarea: the category labels take that share of the chart', () => {
+        handle = t(Chart, { type: 'bar', categories: ['A', 'B'], series: [{ name: 'S', data: [1, 2] }], xaxis: { labelarea: 40 } });
+        expect(styleN(handle.query('.lm-chart-xaxis')!)).toContain('--lm-xarea:40cqh');
+        handle.unmount();
+        handle = t(Chart, { type: 'bar', horizontal: true, categories: ['A', 'B'], series: [{ name: 'S', data: [1, 2] }], yaxis: { labelarea: 30 } });
+        expect(styleN(handle.query('.lm-chart-plotblock')!)).toContain('--lm-ycats-w:30cqw');
+        expect(handle.query('.lm-chart-ycats')!.getAttribute('data-wrap')).toBe('true');
+        expect(handle.query('.lm-chart')!.getAttribute('data-labelarea')).toBe('true');
+    });
+
+    it('tooltipvalueformat and tooltipnote: the exact value and a note, with the point as given', () => {
+        const point = { value: 12.345, meta: { n: 8 } };
+        const seen: unknown[] = [];
+        handle = t(Chart, {
+            type: 'bar', categories: ['Q1'], series: [{ name: 'S', data: [point] }],
+            valueformat: (n: number) => String(Math.round(n)),
+            tooltipvalueformat: (n: number) => n.toFixed(2),
+            tooltipnote: (row: any) => { seen.push(row.data); return 'n = ' + row.data.meta.n; },
+        });
+        expect(handle.query('.lm-chart-value')!.textContent).toBe('12');
+        hover('.lm-chart-col');
+        expect(handle.query('.lm-chart-tip-value')!.textContent).toBe('12.35');
+        expect(handle.query('.lm-chart-tip-note')!.textContent).toBe('n = 8');
+        expect(seen[0]).toBe(point);
+        handle.unmount();
+        // unset: the tooltip prints the value as the labels do, with no note
+        handle = t(Chart, { type: 'bar', categories: ['Q1'], series: [{ name: 'S', data: [12.345] }], valueformat: (n: number) => String(Math.round(n)) });
+        hover('.lm-chart-col');
+        expect(handle.query('.lm-chart-tip-value')!.textContent).toBe('12');
+        expect(handle.query('.lm-chart-tip-note')).toBeNull();
+    });
+
+    it('slicelabels: the slice\'s own value, inside or outside, names left to the legend', () => {
+        const def = { type: 'pie', categories: ['A', 'B'], series: [{ name: 'S', data: [30, 10] }], valueformat: (n: number) => n + ' pts' };
+        handle = t(Chart, def);
+        expect(handle.queryAll('.lm-chart-pie-label').map((e) => e.textContent)).toEqual(['75%', '25%']);
+        expect(handle.queryAll('.lm-chart-pie-olabel').map((e) => e.textContent)).toEqual(['A', 'B']);
+        handle.unmount();
+        handle = t(Chart, { ...def, slicelabels: { value: 'value', position: 'outside', names: false } });
+        expect(handle.query('.lm-chart-pie-label')).toBeNull();
+        expect(handle.queryAll('.lm-chart-pie-olabel').map((e) => e.textContent)).toEqual(['30 pts', '10 pts']);
+        expect(handle.queryAll('.lm-chart-leader').length).toBe(2);
+        handle.unmount();
+        handle = t(Chart, { ...def, innerradius: 60, slicelabels: { value: 'value', position: 'inside', center: false } });
+        const inside = handle.queryAll('.lm-chart-pie-label');
+        expect(inside.map((e) => e.textContent)).toEqual(['30 pts', '10 pts']);
+        expect(inside[0].getAttribute('data-plain')).toBe('true');
+        expect(handle.query('.lm-chart-pie-olabel')).toBeNull();
+        expect(handle.query('.lm-chart-leader')).toBeNull();
+        expect(handle.query('.lm-chart-donut-center')).toBeNull();
+        handle.unmount();
+        handle = t(Chart, { ...def, innerradius: 60 });
+        expect(handle.query('.lm-chart-donut-center')).not.toBeNull();
+    });
+
+    it('gauge: a solid arc, its two bounds under its ends, the colour by threshold', () => {
+        const def = { type: 'gauge', ymin: -100, ymax: 100, series: [{ name: '', data: [25] }] };
+        handle = t(Chart, def);
+        expect(handle.queryAll('.lm-chart-gauge-tickline').length).toBe(41);
+        handle.unmount();
+        handle = t(Chart, { ...def, gauge: { solid: true, startangle: -120, endangle: 120, thickness: 40, ticks: 'ends' },
+            colorstops: [{ value: 50, color: '#00ff00' }, { value: 0, color: '#ff0000' }] });
+        expect(handle.query('.lm-chart-gauge-tickline')).toBeNull();
+        expect(handle.query('.lm-chart-gauge-needle')).toBeNull();
+        expect(handle.queryAll('.lm-chart-gauge-tick').map((e) => e.textContent)).toEqual(['-100', '100']);
+        const arc = handle.query('.lm-chart-gauge-arc')!;
+        expect(arc.getAttribute('stroke-linecap')).toBe('butt');
+        // 25 is halfway between the two stops: half red, half green
+        expect(styleN(arc)).toMatch(/stroke:\s?(#808000|#7f8000|#807f00|rgb\(12[78], ?12[78], ?0\))/i);
+        expect(handle.query('.lm-chart-gauge-center')!.getAttribute('data-solid')).toBe('true');
+        handle.unmount();
+        handle = t(Chart, { ...def, series: [{ name: '', data: [80] }], gauge: { solid: true, ticks: 'none' }, colorstops: [{ value: 0, color: '#ff0000' }, { value: 50, color: '#00ff00' }] });
+        expect(handle.query('.lm-chart-gauge-tick')).toBeNull();
+        expect(styleN(handle.query('.lm-chart-gauge-arc')!)).toMatch(/stroke:\s?(#00ff00|rgb\(0, ?255, ?0\))/);
+    });
+
+    it('coloraxis: the heatmap scale runs between the given ends and colours', () => {
+        handle = t(Chart, {
+            type: 'heatmap', categories: ['A', 'B'], series: [{ name: 'R', data: [0, 10] }],
+            coloraxis: { min: 0, max: 10, mincolor: '#ffffff', maxcolor: '#000000' },
+        });
+        const cells = handle.queryAll('.lm-chart-heat-cell');
+        expect(styleN(cells[0])).toMatch(/background:\s?(#ffffff|rgb\(255, 255, 255\))/);
+        expect(styleN(cells[1])).toMatch(/background:\s?(#000000|rgb\(0, 0, 0\))/);
+        handle.unmount();
+        // a wider scale than the data: 10 of 20 is halfway
+        handle = t(Chart, {
+            type: 'heatmap', categories: ['A'], series: [{ name: 'R', data: [10] }],
+            coloraxis: { min: 0, max: 20, mincolor: '#ffffff', maxcolor: '#000000' },
+        });
+        expect(styleN(handle.query('.lm-chart-heat-cell')!)).toMatch(/rgb\(12[78], 12[78], 12[78]\)|#(7f7f7f|808080)/);
+    });
+
+    it('legend.maxsize: how far the legend grows before it scrolls', () => {
+        const def = { type: 'bar', categories: ['A'], series: [{ name: 'S1', data: [1] }, { name: 'S2', data: [2] }] };
+        handle = t(Chart, def);
+        expect(styleN(handle.query('.lm-chart')!)).not.toContain('--lm-chart-legend-max');
+        handle.unmount();
+        handle = t(Chart, { ...def, legend: { maxsize: 120 } });
+        expect(styleN(handle.query('.lm-chart')!)).toContain('--lm-chart-legend-max:120px');
+        handle.unmount();
+        handle = t(Chart, { ...def, legend: { position: 'right', maxsize: '40%' } });
+        expect(styleN(handle.query('.lm-chart')!)).toContain('--lm-chart-legend-max:40%');
+        handle.unmount();
+        handle = t(Chart, { ...def, legend: { maxsize: 'none' } });
+        expect(styleN(handle.query('.lm-chart')!)).toContain('--lm-chart-legend-max:none');
+    });
+
+    it('horizontal bars: a last value tick wider than the room right of the plot ends at the chart\'s edge', () => {
+        stubMeasure(0.6); // 12.8px labels: 7.7px per character
+        handle = t(Chart, { type: 'stackedbar', horizontal: true, stackmode: 'percent', categories: ['A'], series: [{ name: 'S1', data: [1] }, { name: 'S2', data: [3] }] });
+        const ticks = handle.queryAll('.lm-chart-xval');
+        expect(ticks[ticks.length - 1].textContent).toBe('100%');
+        expect(ticks[ticks.length - 1].getAttribute('data-end')).toBe('true'); // 31px wide: half of it is past the 10px padding
+        expect(ticks[0].getAttribute('data-end')).toBeNull();
+        handle.unmount();
+        handle = t(Chart, { type: 'bar', horizontal: true, categories: ['A'], series: [{ name: 'S', data: [8] }] });
+        const plain = handle.queryAll('.lm-chart-xval');
+        expect(plain[plain.length - 1].getAttribute('data-end')).toBeNull(); // "8" or "10": it fits centred
+    });
+
+    it('horizontal header row: its caption keeps a row under the column when the value ticks are hidden', () => {
+        const def = { type: 'bar', horizontal: true, categories: ['A', 'B'], series: [{ name: 'S', data: [1, 2] }], headerrow: { title: 'n', values: [10, 20] } };
+        handle = t(Chart, { ...def, xaxis: { labels: false } });
+        expect(handle.queryAll('.lm-chart-xvalues').length).toBe(1);
+        expect(handle.query('.lm-chart-xval')).toBeNull();
+        handle.unmount();
+        handle = t(Chart, { ...def, xaxis: { labels: false }, headerrow: { values: [10, 20] } });
+        expect(handle.query('.lm-chart-xvalues')).toBeNull();
+    });
+});
+
+describe('components/charts — figures and labels fitted to the measured plot', () => {
+    let h: ReturnType<typeof t> | null = null;
+    afterEach(() => { h?.unmount(); h = null; vi.unstubAllGlobals(); });
+    class FakeRO {
+        static last: FakeRO | null = null;
+        constructor(readonly cb: () => void) { FakeRO.last = this; }
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {}
+    }
+    const resize = async (w: number, hh: number): Promise<void> => {
+        setRect(h!.query('.lm-chart-cols')!, { width: w, height: hh });
+        FakeRO.last!.cb();
+        await Promise.resolve();
+    };
+    const mount = (def: Record<string, unknown>): void => { FakeRO.last = null; vi.stubGlobal('ResizeObserver', FakeRO); h = t(Chart, def); };
+
+    it('header figures wider than their column are written upright, all of them', async () => {
+        stubMeasure(0.6);
+        mount({ type: 'bar', categories: ['A', 'B', 'C', 'D'], series: [{ name: 'S', data: [1, 2, 3, 4] }], headerrow: { values: ['12%', '34%', '56%', '78%'] } });
+        const row = (): Element => h!.query('.lm-chart-headrow')!;
+        expect(row().getAttribute('data-upright')).toBeNull(); // no plot size yet
+        await resize(400, 200); // 100px columns, 23px figures
+        expect(row().getAttribute('data-upright')).toBeNull();
+        await resize(60, 200); // 15px columns
+        expect(row().getAttribute('data-upright')).toBe('true');
+        expect(h!.queryAll('.lm-chart-headcell').map((e) => e.textContent)).toEqual(['12%', '34%', '56%', '78%']);
+        await resize(400, 200);
+        expect(row().getAttribute('data-upright')).toBeNull();
+    });
+
+    it('a stacked label shows only in a segment that holds it', async () => {
+        stubMeasure(0.6);
+        // 100 tall stack: segments of 6, 14 and 80
+        mount({ type: 'stackedbar', categories: ['A'], ymax: 100, labelfont: { size: 10 }, series: [{ name: 'S1', data: [6] }, { name: 'S2', data: [14] }, { name: 'S3', data: [80] }] });
+        const shown = (): string[] => h!.queryAll('.lm-chart-value').map((e) => e.textContent!);
+        expect(shown()).toEqual(['14', '80']); // no plot size: 9% of the axis and up
+        await resize(300, 400); // 24px, 56px and 320px segments: a 10px label fits each
+        expect(shown()).toEqual(['6', '14', '80']);
+        await resize(300, 60); // 3.6px, 8.4px and 48px
+        expect(shown()).toEqual(['80']);
+    });
+
+    it('with value labels on, the scale keeps room over the highest bar; a stack keeps it for its total', async () => {
+        stubMeasure(0.6);
+        const ticks = (): string[] => h!.queryAll('.lm-chart-tick').map((e) => e.textContent!);
+        mount({ type: 'bar', categories: ['A', 'B'], series: [{ name: 'S', data: [40, 99] }] });
+        await resize(400, 300);
+        expect(Number(ticks()[0])).toBeGreaterThan(100); // 99 under a 100 top would put its label over the plot
+        h!.unmount();
+        mount({ type: 'bar', labels: false, categories: ['A', 'B'], series: [{ name: 'S', data: [40, 99] }] });
+        await resize(400, 300);
+        expect(ticks()[0]).toBe('100');
+        h!.unmount();
+        mount({ type: 'stackedbar', categories: ['A'], series: [{ name: 'S1', data: [50] }, { name: 'S2', data: [49] }] });
+        await resize(400, 300);
+        expect(ticks()[0]).toBe('100'); // labels inside the segments: no room needed
+        h!.unmount();
+        mount({ type: 'stackedbar', stacktotals: true, categories: ['A'], series: [{ name: 'S1', data: [50] }, { name: 'S2', data: [49] }] });
+        await resize(400, 300);
+        expect(Number(ticks()[0])).toBeGreaterThan(100);
+    });
+
+    it('two layouts that each ask for the other do not re-render for ever', async () => {
+        stubMeasure(0.6);
+        mount({ type: 'bar', categories: ['A long category name', 'Another long category name', 'A third one'], series: [{ name: 'S', data: [1, 2, 3] }] });
+        const cols = h!.query('.lm-chart-cols')!;
+        // a plot whose measured width depends on what was just rendered: flat labels → narrow, angled → wide
+        let renders = 0;
+        cols.getBoundingClientRect = () => {
+            renders++;
+            const angled = h!.query('.lm-chart-xaxis')!.getAttribute('data-rotate') === 'true';
+            return { width: angled ? 900 : 90, height: 200, left: 0, top: 0, right: 0, bottom: 200, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+        };
+        FakeRO.last!.cb();
+        for (let i = 0; i < 50; i++) await Promise.resolve();
+        expect(renders).toBeLessThan(40);
+    });
+});
+
+describe('components/charts — points, helper series and the other shapes a host asks for', () => {
+    const hover = (sel: string): void => {
+        handle!.query(sel)!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 50, clientY: 50 }));
+    };
+
+    it('a point\'s label replaces its formatted value', () => {
+        handle = t(Chart, { type: 'bar', categories: ['A', 'B'], series: [{ name: 'S', data: [{ value: 12, label: '+12 pts' }, 7] }] });
+        expect(handle.queryAll('.lm-chart-value').map((e) => e.textContent)).toEqual(['+12 pts', '7']);
+        handle.unmount();
+        handle = t(Chart, { type: 'heatmap', categories: ['A'], series: [{ name: 'R', data: [{ value: 1, label: '1.00' }] }] });
+        expect(handle.query('.lm-chart-heat-cell')!.textContent).toBe('1.00');
+    });
+
+    it('a series can stay out of the legend and out of the tooltip', () => {
+        handle = t(Chart, {
+            type: 'stackedbar', categories: ['A'],
+            series: [{ name: 'base', color: 'transparent', legend: false, tooltip: false, data: [40] }, { name: 'Added', data: [12] }],
+        });
+        expect(handle.queryAll('.lm-chart-legend-item').map((e) => e.textContent!.trim())).toEqual(['Added']);
+        hover('.lm-chart-col');
+        expect(handle.queryAll('.lm-chart-tip-row').length).toBe(1);
+        expect(handle.query('.lm-chart-tip-name')!.textContent).toBe('Added');
+    });
+
+    it('tooltipformat: a string is text, { html } is markup, an empty answer shows nothing', () => {
+        const def = { type: 'bar', categories: ['Q1'], series: [{ name: 'S', data: [9] }] };
+        handle = t(Chart, { ...def, tooltipformat: () => '<b>x</b>' });
+        hover('.lm-chart-col');
+        expect(handle.query('.lm-chart-tooltip b')).toBeNull();
+        expect(handle.query('.lm-chart-tooltip')!.textContent).toBe('<b>x</b>');
+        handle.unmount();
+        handle = t(Chart, { ...def, tooltipformat: (c: any) => ({ html: '<b>' + c.title + '</b><br/>' + c.rows[0].raw }) });
+        hover('.lm-chart-col');
+        expect(handle.query('.lm-chart-tooltip')!.getAttribute('data-html')).toBe('true');
+        expect(handle.query('.lm-chart-tooltip b')!.textContent).toBe('Q1');
+        handle.unmount();
+        handle = t(Chart, { ...def, tooltipformat: () => '' });
+        hover('.lm-chart-col');
+        expect(handle.query('.lm-chart-tooltip')).toBeNull();
+    });
+
+    it('totalformat writes the stack totals', () => {
+        handle = t(Chart, { type: 'stackedbar', categories: ['A'], stacktotals: true, totalformat: (n: number) => n.toFixed(1), series: [{ name: 'S1', data: [1] }, { name: 'S2', data: [3] }] });
+        expect(handle.query('.lm-chart-stacktotal')!.textContent).toBe('4.0');
+    });
+
+    it('labelcolor "auto": white or near-black against the segment the label sits in', () => {
+        handle = t(Chart, { type: 'stackedbar', categories: ['A'], series: [{ name: 'Dark', color: '#102040', labelcolor: 'auto', data: [5] }, { name: 'Light', color: '#f5e9a0', labelcolor: 'auto', data: [5] }] });
+        const [dark, light] = handle.queryAll('.lm-chart-value');
+        expect(styleN(dark)).toMatch(/color:\s?(#ffffff|rgb\(255, ?255, ?255\))/);
+        expect(styleN(light)).toMatch(/color:\s?(#2b2f36|rgb\(43, ?47, ?54\))/);
+        handle.unmount();
+        // outside a bar (side by side) the chart's own label colour applies
+        handle = t(Chart, { type: 'bar', categories: ['A'], series: [{ name: 'S', color: '#102040', labelcolor: 'auto', data: [5] }] });
+        expect(handle.query('.lm-chart-value')!.getAttribute('style')).toBeNull();
+    });
+
+    it('scatter: a point\'s own colour and label, reference lines on both axes, each axis\' tick format', () => {
+        handle = t(Chart, {
+            type: 'scatter', xmin: 0, xmax: 100, ymin: 0, ymax: 40,
+            yaxis: { format: (n: number) => n + '%' },
+            plotlines: [{ value: 50, axis: 'x', dashed: true }, { value: 10, dashed: 'dotted', label: 'median', labelalign: 'end' }],
+            series: [{ name: 'S', data: [{ x: 20, y: 5, name: 'Low', label: 'Low', color: '#aa0000' }, { x: 80, y: 30, name: 'High' }] }],
+        });
+        expect(styleN(handle.queryAll('.lm-chart-dot')[0])).toMatch(/fill:\s?(#aa0000|rgb\(170, ?0, ?0\))/);
+        expect(handle.queryAll('.lm-chart-point-label').map((e) => e.textContent)).toEqual(['Low', '30']);
+        const lines = handle.queryAll('.lm-chart-plotline');
+        expect(lines.length).toBe(2);
+        expect(lines[0].getAttribute('data-orient')).toBe('h');
+        expect(styleN(lines[0])).toContain('left:50%');
+        expect(styleN(lines[1])).toMatch(/border-top:[^;]*dotted/);
+        expect(lines[1].querySelector('.lm-chart-plotline-label')!.getAttribute('data-align')).toBe('end');
+        expect(handle.queryAll('.lm-chart-tick').every((e) => /%$/.test(e.textContent!))).toBe(true);
+    });
+
+    it('a line point can carry its own marker: larger, or hollow', () => {
+        handle = t(Chart, { type: 'line', categories: ['A', 'B'], series: [{ name: 'S', color: '#2060c0', data: [{ value: 1, markersize: 7 }, { value: 2, color: '#ffffff', bordercolor: '#2060c0' }] }] });
+        const [big, hollow] = handle.queryAll('.lm-chart-marker');
+        expect(styleN(big)).toContain('width:14px');
+        expect(styleN(hollow)).toMatch(/background:\s?(#ffffff|rgb\(255, ?255, ?255\))/);
+        expect(styleN(hollow)).toMatch(/border-color:\s?(#2060c0|rgb\(32, ?96, ?192\))/);
+    });
+
+    it('network: nodes joined by weighted links, laid out the same way every time', () => {
+        const def = {
+            type: 'network',
+            series: [{ name: 'net', data: [
+                { name: 'a', label: 'Alpha', value: 9, color: '#aa0000' }, { from: 'a', to: 'b', value: 3 }, { from: 'b', to: 'c', value: 1 }, { from: 'c', to: 'a', value: 2 },
+            ] }],
+        };
+        handle = t(Chart, def);
+        expect(handle.query('.lm-chart')!.getAttribute('data-type')).toBe('network');
+        const nodes = handle.queryAll('.lm-chart-network-node');
+        expect(nodes.length).toBe(3);
+        expect(handle.queryAll('.lm-chart-network-link').length).toBe(3);
+        expect(handle.queryAll('.lm-chart-network-label').map((e) => e.textContent)).toEqual(['Alpha', 'b', 'c']);
+        expect(styleN(nodes[0])).toMatch(/fill:\s?(#aa0000|rgb\(170, ?0, ?0\))/);
+        expect(handle.query('.lm-chart-legend')).toBeNull();
+        const first = nodes.map((n) => n.getAttribute('cx') + ',' + n.getAttribute('cy')).join(' ');
+        handle.unmount();
+        handle = t(Chart, def);
+        expect(handle.queryAll('.lm-chart-network-node').map((n) => n.getAttribute('cx') + ',' + n.getAttribute('cy')).join(' ')).toBe(first);
+        // every node is inside the scene
+        for (const n of handle.queryAll('.lm-chart-network-node')) {
+            expect(Number(n.getAttribute('cx'))).toBeGreaterThan(0);
+            expect(Number(n.getAttribute('cx'))).toBeLessThan(160);
+            expect(Number(n.getAttribute('cy'))).toBeGreaterThan(0);
+            expect(Number(n.getAttribute('cy'))).toBeLessThan(100);
+        }
+        handle.unmount();
+        handle = t(Chart, { type: 'network', series: [{ name: 'net', data: [] }] });
+        expect(handle.query('.lm-chart-empty')).not.toBeNull();
+    });
+
+    it('horizontal bars whose categories have no name: no empty column left of the plot', () => {
+        handle = t(Chart, { type: 'stackedbar', horizontal: true, categories: [''], series: [{ name: 'A', data: [16] }, { name: 'B', data: [84] }] });
+        expect(handle.query('.lm-chart-ycats')).toBeNull();
+        expect(handle.query('.lm-chart-ycats-gap')).not.toBeNull();
+        expect(styleN(handle.query('.lm-chart-plotblock')!)).toContain('--lm-ycats-w:var(--lm-chart-pad-r)');
+    });
+
+    it('yaxis.fit: the value gutter is as wide as its ticks, not 44px at least', () => {
+        const def = { type: 'bar', categories: ['A', 'B'], series: [{ name: 'S', data: [1, 2] }] };
+        handle = t(Chart, def);
+        expect(styleN(handle.query('.lm-chart-plotblock')!) || '').not.toContain('gutter');
+        handle.unmount();
+        handle = t(Chart, { ...def, yaxis: { fit: true } });
+        const px = Number(styleN(handle.query('.lm-chart-plotblock')!).match(/--lm-chart-gutter:(\d+)px/)![1]);
+        expect(px).toBeGreaterThanOrEqual(28); // (always stated: the measured ticks + the room beside them)
+    });
+
+    it('labelarea 0: the labels of that axis are not drawn', () => {
+        const def = { type: 'bar', categories: ['A', 'B'], series: [{ name: 'S', data: [1, 2] }] };
+        handle = t(Chart, def);
+        const shown = handle.queryAll('.lm-chart-cat').length;
+        expect(shown).toBeGreaterThan(0);
+        handle.unmount();
+        handle = t(Chart, { ...def, xaxis: { labelarea: 0 } });
+        expect(handle.queryAll('.lm-chart-cat').filter((e) => e.textContent).length).toBe(0);
+    });
+
+    it('value labels that would be written over one another: the first stays, the other is not shown', async () => {
+        const def = { type: 'bar', categories: ['A'], series: [{ name: 'S1', data: [40] }, { name: 'S2', data: [39] }, { name: 'S3', data: [10] }] };
+        const place = (): void => {
+            const [a, b, c] = handle!.queryAll('.lm-chart-value');
+            setRect(a, { left: 10, right: 40, top: 5, bottom: 17, width: 30, height: 12 });
+            setRect(b, { left: 30, right: 60, top: 6, bottom: 18, width: 30, height: 12 }); // on top of the first
+            setRect(c, { left: 70, right: 95, top: 60, bottom: 72, width: 25, height: 12 });
+        };
+        const mountAndResize = async (extra: Record<string, unknown>): Promise<Array<string | null>> => {
+            class RO { static last: RO | null = null; constructor(readonly cb: () => void) { RO.last = this; } observe(): void {} unobserve(): void {} disconnect(): void {} }
+            vi.stubGlobal('ResizeObserver', RO);
+            handle = t(Chart, { ...def, ...extra });
+            place();
+            RO.last!.cb();
+            await Promise.resolve();
+            const out = handle.queryAll('.lm-chart-value').map((e) => e.getAttribute('data-crowded'));
+            handle.unmount();
+            vi.unstubAllGlobals();
+            return out;
+        };
+        expect(await mountAndResize({})).toEqual([null, 'true', null]);
+        expect(await mountAndResize({ labeloverlap: true })).toEqual([null, null, null]);
+        handle = null;
+    });
+
+    it('pie: the outside labels of neighbouring thin slices keep a line apart', () => {
+        handle = t(Chart, { type: 'pie', slicelabels: { position: 'outside' }, series: [{ name: 'P', data: [{ name: 'Big', value: 90 }, { name: 'a', value: 3 }, { name: 'b', value: 3 }, { name: 'c', value: 2 }, { name: 'd', value: 2 }] }] });
+        const labels = handle.queryAll('.lm-chart-pie-olabel');
+        expect(labels.length).toBe(5);
+        const bySide: Record<string, number[]> = { l: [], r: [] };
+        for (const l of labels) bySide[l.getAttribute('data-side') as string].push(parseFloat(styleN(l).match(/top:\s?(-?[\d.]+)%/)![1]));
+        for (const side of ['l', 'r']) {
+            const ys = bySide[side].sort((a, b) => a - b);
+            for (let i = 1; i < ys.length; i++) expect(ys[i] - ys[i - 1]).toBeGreaterThanOrEqual(6.5);
+        }
+        // each connector ends at its label
+        expect(handle.queryAll('.lm-chart-leader').length).toBe(5);
+    });
+
+    it('heatmap scale: a ruler with a mark at each round value, under the grid or upright at its right; rgba ends blend', () => {
+        const def = { type: 'heatmap', categories: ['A', 'B'], series: [{ name: 'R', data: [0, 20] }] };
+        handle = t(Chart, { ...def, coloraxis: { min: 0, max: 20, mincolor: 'rgba(0, 0, 255, 0.1)', maxcolor: 'rgb(0, 0, 255)' } });
+        expect(handle.query('.lm-chart-heat-scale')!.getAttribute('data-side')).toBe('bottom');
+        const marks = handle.queryAll('.lm-chart-heat-mark').map((e) => e.textContent);
+        expect(marks[0]).toBe('0');
+        expect(marks[marks.length - 1]).toBe('20');
+        expect(marks.length).toBeGreaterThan(2);
+        expect(handle.queryAll('.lm-chart-heat-div').length).toBe(marks.length - 2);
+        const cells = handle.queryAll('.lm-chart-heat-cell');
+        expect(styleN(cells[0])).toMatch(/rgba\(0, ?0, ?255, ?0\.1\)/);
+        expect(styleN(cells[1])).toMatch(/rgb\(0, ?0, ?255\)/);
+        handle.unmount();
+        handle = t(Chart, { ...def, coloraxis: { position: 'right' } });
+        expect(handle.query('.lm-chart-heat-main > .lm-chart-heat-scale')!.getAttribute('data-side')).toBe('right');
+        handle.unmount();
+        handle = t(Chart, { ...def, coloraxis: { position: 'none' } });
+        expect(handle.query('.lm-chart-heat-scale')).toBeNull();
+    });
+
+    it('funnel: a label inside its step reads against the step; a step too narrow for it has the label beside its wider end', () => {
+        stubMeasure(0.6);
+        handle = t(Chart, { type: 'funnel', series: [{ name: 'F', data: [{ name: 'Aware', value: 100, color: '#102040' }, { name: 'A much longer name for a narrow step', value: 20, color: '#f5e9a0' }, { name: 'Last', value: 5 }] }] });
+        const labels = handle.queryAll('.lm-chart-funnel-label');
+        expect(labels[0].getAttribute('data-out')).toBeNull();
+        expect(styleN(labels[0])).toMatch(/color:\s?(#ffffff|rgb\(255, ?255, ?255\))/);
+        expect(labels[1].getAttribute('data-out')).toBe('true');
+        // beside the wider end of its step (the top, 20 of 100: 9.2 units from the middle), never on the slope
+        expect(parseFloat(styleN(labels[1]).match(/left:\s?([\d.]+)%/)![1])).toBeCloseTo(50 + 9.2 + 2, 1);
     });
 });

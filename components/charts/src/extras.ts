@@ -3,8 +3,8 @@
  * treemap and the sparkline mode.
  */
 import { css, html, type View } from 'lemonadejs';
-import { PALETTES, isStrokeMarker, markerStroke, showLabels, type Model, type NormPoint, type NormSeries, type RenderCtx } from './model';
-import { fixedScale, lerpColor, niceExtent, polyPath, smoothPath, squarify, stepPath, textOn } from './helpers';
+import { PALETTES, fontSpec, isStrokeMarker, markerStroke, showLabels, type Model, type NormPoint, type NormSeries, type RenderCtx } from './model';
+import { DEFAULT_CHART_FONT, fixedScale, lerpColor, measureMaxWidth, parseColor, niceExtent, polyPath, smoothPath, squarify, stepPath, textOn } from './helpers';
 import { gutterVars, pointLabel, strokeStyle, trendPath } from './cartesian';
 
 /* ----- scatter / bubble (numeric x + y axes) ----- */
@@ -130,11 +130,13 @@ export const scatterChart = (m: Model, ctx: RenderCtx): View => {
         const cx = (xf(p.x) * 100).toFixed(2) + '%';
         const cy = ((1 - yfOf(s)(p.value)) * 100).toFixed(2) + '%';
         const dim = ctx.hover.value && ctx.hover.value !== s.name ? 'true' : false;
-        const tip = (e: MouseEvent): void => ctx.showTip(e, s.name, [{ name: '', value: tipVal, color: s.color, border: s.bordercolor }]);
+        // a point's own colour wins over its series'
+        const fill = p.owncolor || s.color;
+        const tip = (e: MouseEvent): void => { if (s.intip) ctx.showTip(e, p.name || s.name, [{ name: '', value: tipVal, color: fill, border: s.bordercolor, raw: p.value, data: p.data }]); };
         // the point: filled with color, outlined with bordercolor when set
         const dotStyle = css(s.bordercolor
-            ? { fill: s.color, stroke: s.bordercolor, 'stroke-width': s.borderwidth }
-            : { fill: s.color });
+            ? { fill, stroke: s.bordercolor, 'stroke-width': s.borderwidth }
+            : { fill });
         const click = (): void => ctx.fire(p, m.series.indexOf(s), s.points.indexOf(p));
         // non-circles are <rect>s anchored by x/y in % and centred/reshaped
         // via CSS (transform-box: fill-box + clip-path), so % positioning
@@ -173,9 +175,20 @@ export const scatterChart = (m: Model, ctx: RenderCtx): View => {
     // scatter value labels: the y value above every point of every series
     // (points and line series alike), markers or not
     const valueLabels = !bubble
-        ? all.filter(({ s }) => showLabels(s, m)).map(({ p, s }) => pointLabel(xf(p.x) * 100, (1 - yfOf(s)(p.value)) * 100, ctx.fmt(p.value),
+        ? all.filter(({ s }) => showLabels(s, m)).map(({ p, s }) => pointLabel(xf(p.x) * 100, (1 - yfOf(s)(p.value)) * 100, p.label || ctx.fmt(p.value),
             ctx.hover.value && ctx.hover.value !== s.name ? 'true' : false))
         : [];
+
+    // reference lines: across the plot at a y value, or down it at an x value (axis: 'x')
+    const scatterRefs = (m.plotlines || []).filter((l) => l && l.value != null).map((l) => {
+        const isX = l.axis === 'x';
+        const stroke = (l.width || 1) + 'px ' + (l.dashed === 'dotted' ? 'dotted' : l.dashed ? 'dashed' : 'solid') + ' ' + (l.color || '#7a828d');
+        const at = isX ? xf(l.value) * 100 : (1 - (yRev ? 1 - frac(ys, l.value) : frac(ys, l.value))) * 100;
+        return html`<div class="lm-chart-plotline" data-orient="${isX ? 'h' : false}"
+            style="${isX ? css({ left: at + '%', borderLeft: stroke }) : css({ top: at + '%', borderTop: stroke })}">${
+            l.label ? html`<span class="lm-chart-plotline-label" data-align="${l.labelalign === 'end' ? 'end' : false}" style="${css({ color: l.color || '#7a828d' })}">${l.label}</span>` : false
+        }</div>`;
+    });
 
     // bubble size legend (two reference circles)
     const sizeLegend = bubble && zmax > 0
@@ -196,7 +209,7 @@ export const scatterChart = (m: Model, ctx: RenderCtx): View => {
         ? html`<div class="lm-chart-grid-right">${rightTicks.map(
             (t) => html`<div class="lm-chart-gridline-r"><span class="lm-chart-tick-r">${ctx.fmt(t)}</span></div>`)}</div>`
         : false;
-    const gutters = gutterVars(m, ctx, leftLabels, leftLabels ? yTicks.map((t) => ctx.fmt(t)) : [],
+    const gutters = gutterVars(m, ctx, leftLabels, leftLabels ? yTicks.map((t) => (m.ytickformat ? String(m.ytickformat(t)) : ctx.fmt(t))) : [],
         rightShown, rightShown ? rightTicks.map((t) => ctx.fmt(t)) : []);
     return html`<div class="lm-chart-plotblock" style="${gutters.style}">
         <div class="lm-chart-area">
@@ -204,12 +217,13 @@ export const scatterChart = (m: Model, ctx: RenderCtx): View => {
             <div class="lm-chart-plotcol">
                 <div class="lm-chart-plot" data-right="${rightShown ? 'true' : false}">
                     <div class="lm-chart-grid" data-off="${m.gridlines ? false : 'true'}">${yTicks.map(
-                        (t) => html`<div class="lm-chart-gridline">${leftLabels ? html`<span class="lm-chart-tick">${ctx.fmt(t)}</span>` : false}</div>`,
+                        (t) => html`<div class="lm-chart-gridline">${leftLabels ? html`<span class="lm-chart-tick">${m.ytickformat ? String(m.ytickformat(t)) : ctx.fmt(t)}</span>` : false}</div>`,
                     )}</div>
                     <div class="lm-chart-grid" data-orient="h" data-off="${m.gridlines ? false : 'true'}">${xs.ticks.map(
                         () => html`<div class="lm-chart-gridline"></div>`,
                     )}</div>
                     <div class="lm-chart-scatterbox">
+                        ${scatterRefs}
                         ${lineOverlay}
                         <svg class="lm-chart-scatter" width="100%" height="100%">${markers}</svg>
                         ${bubbleNames}
@@ -221,7 +235,7 @@ export const scatterChart = (m: Model, ctx: RenderCtx): View => {
                 ${m.xlabels ? html`<div class="lm-chart-xvalues">${xTicks.map(
                     (t) => {
                         const xfmt = ctx.xformat();
-                        return html`<div class="lm-chart-xval"><span>${typeof xfmt === 'function' ? String(xfmt(t)) : ctx.fmt(t)}</span></div>`;
+                        return html`<div class="lm-chart-xval"><span>${typeof xfmt === 'function' ? String(xfmt(t)) : m.xtickformat ? String(m.xtickformat(t)) : ctx.fmt(t)}</span></div>`;
                     })}</div>` : false}
                 ${m.xtitle ? html`<div class="lm-chart-xtitle">${m.xtitle}</div>` : false}
             </div>
@@ -399,13 +413,23 @@ export const heatmapChart = (m: Model, ctx: RenderCtx): View => {
     let hi = -Infinity;
     for (const s of rows) for (const p of s.points) { if (p.gap) continue; lo = Math.min(lo, p.value); hi = Math.max(hi, p.value); }
     if (!Number.isFinite(lo)) { lo = 0; hi = 1; }
+    // coloraxis: the two ends of the scale and their colours (unset: the data's own range, a tint of the series colour)
+    if (m.coloraxis.min != null) lo = m.coloraxis.min;
+    if (m.coloraxis.max != null) hi = m.coloraxis.max;
     const base = (m.series[0] && m.series[0].color) || PALETTES.lemonade[0];
-    const baseHex = /^#/.test(base) ? base : PALETTES.lemonade[0];
-    const cellColor = (v: number): string => lerpColor('#eef2f7', baseHex, hi > lo ? (v - lo) / (hi - lo) : 0.5);
+    const baseHex = parseColor(m.coloraxis.maxcolor) ? m.coloraxis.maxcolor : /^#/.test(base) ? base : PALETTES.lemonade[0];
+    const lowHex = parseColor(m.coloraxis.mincolor) ? m.coloraxis.mincolor : '#eef2f7';
+    const cellColor = (v: number): string => lerpColor(lowHex, baseHex, hi > lo ? Math.max(0, Math.min(1, (v - lo) / (hi - lo))) : 0.5);
+    // the row names: as wide as the longest, up to a third of the chart (they wrap past it)
+    const fm = ctx.fontMetrics.value || { fontSize: 16, fontFamily: DEFAULT_CHART_FONT, rootFontSize: 16 };
+    const rowSpec = fontSpec(m.fonts, 'ylabels', fm, undefined, 0.6875);
+    const rowW = m.ylabels ? Math.max(48, Math.min(260, Math.ceil(measureMaxWidth(rows.map((s) => s.name), rowSpec.font, rowSpec.px)) + 14)) : 0;
     // dark text on light cells, white text on dark cells (contrast)
+    // (a cell that is mostly see-through shows the surface behind it: the chart's own text colour reads on that)
     const cellText = (rgb: string): string => {
-        const c = rgb.match(/\d+/g);
-        const lum = c ? 0.299 * +c[0] + 0.587 * +c[1] + 0.114 * +c[2] : 255;
+        const c = parseColor(rgb);
+        if (c && c[3] < 0.55) return 'var(--lm-chart-text)';
+        const lum = c ? 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2] : 255;
         return lum > 150 ? '#2b2f36' : '#ffffff';
     };
     // interleave a row label + its cells per row (grid auto-flows row by row)
@@ -416,7 +440,7 @@ export const heatmapChart = (m: Model, ctx: RenderCtx): View => {
         const bg = cellColor(p.value);
         const onHover = (e: MouseEvent): void => {
             ctx.heatHover.value = { r: ri, c: ci };
-            ctx.showTip(e, (m.categories[ci] != null ? m.categories[ci] + ' · ' : '') + s.name, [{ name: '', value: ctx.fmt(p.value), color: bg }]);
+            ctx.showTip(e, (m.categories[ci] != null ? m.categories[ci] + ' · ' : '') + s.name, [{ name: '', value: ctx.fmt(p.value), color: bg, raw: p.value, data: p.data }]);
         };
         // dim cells that are NOT in the hovered row or column
         const dimmed = hl && hl.r !== ri && hl.c !== ci ? 'true' : false;
@@ -424,21 +448,42 @@ export const heatmapChart = (m: Model, ctx: RenderCtx): View => {
             data-dim="${dimmed}"
             onmousemove="${onHover}" ontouchstart="${onHover}"
             onmouseleave="${() => { ctx.hideTip(); ctx.heatHover.value = null; }}"
-            onclick="${() => ctx.fire({ ...p, name: s.name }, rows.indexOf(s), ci)}">${m.labels ? html`<span>${ctx.fmt(p.value)}</span>` : false}</div>`;
+            onclick="${() => ctx.fire({ ...p, name: s.name }, rows.indexOf(s), ci)}">${m.labels ? html`<span>${p.label || ctx.fmt(p.value)}</span>` : false}</div>`;
     };
     const gridChildren = rows.flatMap((s, ri) =>
         [html`<div class="lm-chart-heat-rowlabel" data-on="${hl && hl.r === ri ? 'true' : false}">${s.name}</div>` as View].concat(
             Array.from({ length: cols }, (_, ci) => cell(s, ri, ci))));
-    return html`<div class="lm-chart-heat"
-        style="${m.borderRadius != null ? css({ '--lm-chart-cell-radius': m.borderRadius + 'px' }) : false}">
-        <div class="lm-chart-heat-grid" style="${css({ gridTemplateColumns: '76px repeat(' + cols + ', 1fr)' })}">${gridChildren}</div>
-        <div class="lm-chart-heat-xaxis">${Array.from({ length: cols }, (_, ci) =>
-            html`<div class="lm-chart-cat" data-on="${hl && hl.c === ci ? 'true' : false}"><span class="lm-chart-cat-label">${m.categories[ci] != null ? m.categories[ci] : ''}</span></div>`)}</div>
-        <div class="lm-chart-heat-scale">
-            <span>${ctx.fmt(lo)}</span>
-            <span class="lm-chart-heat-bar" style="${css({ background: 'linear-gradient(to right,' + cellColor(lo) + ',' + cellColor(hi) + ')' })}"></span>
-            <span>${ctx.fmt(hi)}</span>
+    // the scale (the ruler): the colour bar with a mark at each round value
+    // between its two ends — under the grid, or upright at its right
+    const side = m.coloraxis.position;
+    const upright = side === 'right';
+    const marks = ((): number[] => {
+        const inside = niceExtent(lo, hi, upright ? 4 : 5).ticks.filter((t) => t > lo + (hi - lo) * 0.14 && t < hi - (hi - lo) * 0.14);
+        return [lo, ...inside, hi];
+    })();
+    const at = (v: number): number => (hi > lo ? ((v - lo) / (hi - lo)) * 100 : 50);
+    // (a value the chart's format leaves blank — a zero, say — still names its end of the scale)
+    const markText = (v: number): string => ctx.fmt(v) || String(Math.round(v * 100) / 100);
+    // (upright: as wide as its longest mark)
+    const marksW = upright ? Math.ceil(measureMaxWidth(marks.map(markText), rowSpec.font, rowSpec.px)) + 24 : 0;
+    const scale = side === 'none' ? false : html`<div class="lm-chart-heat-scale" data-side="${side}" style="${upright ? css({ minWidth: marksW }) : false}">
+        <span class="lm-chart-heat-bar" style="${css({ background: 'linear-gradient(to ' + (upright ? 'top' : 'right') + ',' + cellColor(lo) + ',' + cellColor(hi) + ')' })}">${
+            // a division across the bar at each mark between its two ends
+            marks.slice(1, -1).map((v) => html`<span class="lm-chart-heat-div" style="${upright ? css({ bottom: at(v) + '%' }) : css({ left: at(v) + '%' })}"></span>`)
+        }</span>
+        <span class="lm-chart-heat-marks">${marks.map((v, i) => html`<span class="lm-chart-heat-mark"
+            data-end="${i === 0 ? 'lo' : i === marks.length - 1 ? 'hi' : false}"
+            style="${upright ? css({ bottom: at(v) + '%' }) : css({ left: at(v) + '%' })}">${markText(v)}</span>`)}</span>
+    </div>`;
+    return html`<div class="lm-chart-heat" data-scale="${side}"
+        style="${css({ '--lm-chart-cell-radius': m.borderRadius != null ? m.borderRadius + 'px' : undefined, '--lm-heat-label-w': 'min(' + rowW + 'px, 34%)' })}">
+        <div class="lm-chart-heat-main">
+            <div class="lm-chart-heat-grid" style="${css({ gridTemplateColumns: 'var(--lm-heat-label-w) repeat(' + cols + ', 1fr)' })}">${gridChildren}</div>
+            ${upright ? scale : false}
         </div>
+        <div class="lm-chart-heat-xaxis" data-off="${m.xlabels ? false : 'true'}" style="${upright ? css({ paddingRight: marksW + 14 }) : false}">${Array.from({ length: cols }, (_, ci) =>
+            html`<div class="lm-chart-cat" data-on="${hl && hl.c === ci ? 'true' : false}"><span class="lm-chart-cat-label">${m.categories[ci] != null ? m.categories[ci] : ''}</span></div>`)}</div>
+        ${upright ? false : scale}
     </div>`;
 };
 
@@ -470,7 +515,7 @@ export const treemapChart = (m: Model, ctx: RenderCtx): View => {
     const all = m.series[0] ? m.series[0].points : [];
     const groups = treemapGroups(m);
     const tile = (p: NormPoint, i: number, r: { x: number; y: number; w: number; h: number; pct?: number }, bg: string, title: string, dimKey: string): View => {
-        const tip = (e: MouseEvent): void => ctx.showTip(e, title, [{ name: '', value: ctx.fmt(p.value) + (r.pct != null ? ' (' + r.pct + '%)' : ''), color: bg }]);
+        const tip = (e: MouseEvent): void => ctx.showTip(e, title, [{ name: '', value: ctx.fmt(p.value) + (r.pct != null ? ' (' + r.pct + '%)' : ''), color: bg, raw: p.value, data: p.data }]);
         const big = r.w > 11 && r.h > 9; // only label tiles with room
         return html`<div class="lm-chart-treemap-tile"
             data-dim="${ctx.hover.value && ctx.hover.value !== dimKey ? 'true' : false}"

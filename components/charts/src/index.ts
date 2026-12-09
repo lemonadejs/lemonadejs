@@ -23,7 +23,7 @@
  * | Radial | `radar`, `radialbar`, `polararea`, `gauge` |
  * | Points and distributions | `scatter`, `bubble`, `packedbubble`, `boxplot`, `heatmap` |
  * | Financial | `candlestick`, `ohlc` |
- * | Flows and relations | `sankey`, `chord`, `arcdiagram` |
+ * | Flows and relations | `sankey`, `chord`, `arcdiagram`, `network` |
  * | Text | `wordcloud` |
  *
  * A treemap whose points carry `parent` (`{ name, parent, value }`, one per
@@ -218,6 +218,66 @@
  * `legend`, `legendtitle`, `xtitle`, `ytitle`, `y2title`, `xlabels`,
  * `ylabels` or `y2labels`, so a stylesheet can set them too.
  *
+ * ### Figures, labels and scales set by the caller
+ *
+ * A bar takes its point's own `color` over its series' (one series, a
+ * colour per category), and `legend: { items: 'points' }` then lists the
+ * categories, each in its colour, instead of the one series.
+ *
+ * `legend.maxsize` is how far the legend grows before it scrolls: its
+ * height above or below the plot (64px by default), its width beside it;
+ * `'none'` shows every entry, as a printed chart needs.
+ *
+ * `headerrow: { title, values, font }` writes a second figure for each
+ * category: a row above the columns, or a column beside horizontal bars,
+ * one value per category in the order of `categories`.
+ *
+ * `stacktotals` writes the sum of each stack past its end (not on a 100%
+ * stack). `stackreverse` makes the first series end the stack (the top of
+ * a column) instead of starting it; the legend keeps its order.
+ *
+ * `labelfont` is the font of the value labels (`--lm-chart-values-*`), and
+ * a series' `labelcolor` the colour of its own, e.g. white or near-black
+ * against the segment a stacked label sits in.
+ *
+ * On a value axis, `format: (n) => string` writes the ticks, apart from
+ * `valueformat`: an axis in plain numbers under labels with a unit.
+ *
+ * Under the columns, `xaxis.labelmode` lays the category labels out:
+ * `'auto'` (flat when they fit, else wrapped or angled), `'horizontal'`,
+ * `'rotated'` (45°), `'vertical'` (90°), `'staggered'` (two rows) or
+ * `'wrap'` (as many lines as needed). A forced layout shows the label
+ * whole; `truncate` cuts it with an ellipsis. `labelstep` shows every
+ * n-th label. `labelarea` is the share of the chart the labels take, in
+ * percent: of its height on `xaxis`, of its width on `yaxis` with
+ * `horizontal` (the names wrap in it).
+ *
+ * In the tooltip, `tooltipvalueformat: (n, row) => string` prints the
+ * value (the exact one, say, where the label is rounded) and
+ * `tooltipnote: (row) => string` adds a muted line under a row. `row` is
+ * `{ name, value, color, raw, data }`: `raw` the number and `data` the
+ * entry of `series[].data` as it was given, so a point can carry what the
+ * note needs (`{ value: 31, count: 56, base: 180 }`).
+ *
+ * Pie: `slicelabels: { value, position, names, center }` — `value` is
+ * `'percent'` (the share of the ring) or `'value'` (the slice's own,
+ * formatted); `position` is `'auto'` (a chip on the big slices, the name
+ * outside), `'inside'` (on the slice, no chip, no connector) or
+ * `'outside'` (on a connector); `names: false` leaves the names to the
+ * legend; `center: false` hides the total in a donut.
+ *
+ * Gauge: `gauge: { solid, startangle, endangle, thickness, ticks }` —
+ * `solid` is a filled arc with no needle and no tick ring; the angles are
+ * in degrees, 0 up, clockwise (default -135 to 135); `thickness` is a
+ * percentage of the radius; `ticks` is `'all'`, `'ends'` (the two bounds
+ * under the ends of the arc) or `'none'`. `colorstops: [{ value, color }]`
+ * colours the value by threshold, blended between two stops.
+ *
+ * Heatmap: `coloraxis: { min, max, mincolor, maxcolor }` sets the ends of
+ * the colour scale and their colours (unset: the data's range and a tint
+ * of the series colour). The row names take the width of the longest, up
+ * to a third of the chart, and wrap.
+ *
  * ### Updating
  *
  * The chart is derived from its props. Assign a new array to `series` or
@@ -244,26 +304,27 @@
  * imperative chart object to keep in sync.
  */
 
-import { component, css, html, type View } from 'lemonadejs';
+import { component, css, html, mount, unsafe, type View } from 'lemonadejs';
 import {
-    categoryCount, fontsOf, fontVars, isStrokeMarker, markerStroke, gridVars, normalize, radialGridVars, type NormKind, reverseCategories, outline, textOf, type Annotation, type ChartAxis, type ChartLegend, type ChartRAxis, type ChartText, type ChartFontMetrics, type ChartOptions, type ChartSeries, type Model,
+    categoryCount, fontsOf, fontVars, isStrokeMarker, markerStroke, gridVars, normalize, radialGridVars, type NormKind, reverseCategories, outline, textOf, type Annotation, type ChartAxis, type ChartLegend, type ChartRAxis, type ChartText, type ChartFontMetrics, type ChartFont, type ChartHeaderRow, type ChartSliceLabels, type ChartGauge, type ChartColorStop, type ChartColorAxis, type ChartOptions, type ChartSeries, type Model,
     type NormPoint, type NormSeries, type PlotBand, type PlotLine, type RenderCtx, type TipRow,
 } from './model';
 import { compact, DEFAULT_CHART_FONT, docRootFontPx, plain } from './helpers';
 import { bars, boxplotChart, lollipopChart, ohlcChart, rangeChart, waterfallChart } from './cartesian';
 import { funnelChart, gaugeChart, pie, polarareaChart, radarChart, radialbarChart } from './radial';
 import { bulletChart, heatmapChart, packedbubbleChart, pictogramChart, scatterChart, sparkline, treemapChart, treemapGroups, waffleChart, wordcloudChart } from './extras';
-import { arcChart, chordChart, sankeyChart } from './flow';
+import { arcChart, chordChart, networkChart, sankeyChart } from './flow';
 import { icicleChart, sunburstChart } from './hierarchy';
 
-export type { ChartPoint, ChartSeries, PlotBand, PlotLine, Annotation, ChartFont, ChartText, ChartLegend, ChartAxis, ChartGrid, ChartRAxis, WaterfallKind } from './model';
+export { PALETTES } from './model';
+export type { ChartPoint, ChartSeries, PlotBand, PlotLine, Annotation, ChartFont, ChartText, ChartLegend, ChartAxis, ChartGrid, ChartRAxis, WaterfallKind, ChartHeaderRow, ChartSliceLabels, ChartGauge, ChartColorStop, ChartColorAxis, TipRow } from './model';
 
 /* ------------------------------------------------------------------ *
  *  The component                                                      *
  * ------------------------------------------------------------------ */
 
 export const Charts = component('charts', {
-    type: 'bar',             // bar | stackedbar | line | stackedarea | streamgraph | pie | scatter | bubble | radar | radialbar | polararea | gauge | funnel | pyramid | waterfall | bullet | lollipop | dumbbell | histogram | heatmap | candlestick | ohlc | boxplot | arearange | columnrange | treemap | sunburst | icicle | sankey | chord | arcdiagram | packedbubble | pareto | wordcloud | pictogram (aka pictorial/isotype/waffle)
+    type: 'bar',             // bar | stackedbar | line | stackedarea | streamgraph | pie | scatter | bubble | radar | radialbar | polararea | gauge | funnel | pyramid | waterfall | bullet | lollipop | dumbbell | histogram | heatmap | candlestick | ohlc | boxplot | arearange | columnrange | treemap | sunburst | icicle | sankey | chord | arcdiagram | network | packedbubble | pareto | wordcloud | pictogram (aka pictorial/isotype/waffle)
     series: Array,           // [{ name, data, color? }]; pie: one ring per series (the first outermost)
     categories: Array,       // x-axis labels (bar/stacked) / slice names (pie)
     title: null,             // heading above the plot: string | { text, font }
@@ -328,7 +389,20 @@ export const Charts = component('charts', {
     compact: true,           // compact numbers (1.2k/3.4M); false = full numbers
     thousands: false,        // group full numbers with separators (1,234) when not compact
     decimals: Number,        // fixed decimal places (unset = auto)
-    tooltipformat: Function, // ({ title, rows }) => string; custom tooltip body
+    tooltipformat: Function, // ({ title, rows }) => string | { html }; custom tooltip body (a string is text; { html } is trusted markup; '' shows none)
+    tooltipvalueformat: Function, // (n, row) => string; the value in the tooltip (unset = as the value labels); row = { name, value, color, raw, data }
+    labeloverlap: false,     // value labels may be written over each other (default: a label that would fall on one already written is not shown)
+    tooltipcontainer: '',    // '' the tooltip lives in the chart (cut by a container that clips it) | 'body': in a layer over the page, never cut, kept inside the window
+    tooltipnote: Function,   // (row) => string; a muted line under a tooltip row (row.data = the entry of series[].data behind it)
+    labelfont: Object,       // the value labels' font { size?, color?, family?, bold?, italic? }
+    headerrow: Object,       // bars: a row of figures above the columns (beside the rows when horizontal) { title?, values, font? } — one value per category
+    stacktotals: false,      // stackedbar: the total of each stack at its end (not on a 100% stack)
+    totalformat: Function,   // (n) => string; the text of a stack total (unset = as the value labels)
+    stackreverse: false,     // stackedbar: the first series ends the stack (top / right) instead of starting it; the legend keeps its order
+    slicelabels: Object,     // pie: { value?: 'percent' | 'value', position?: 'auto' | 'inside' | 'outside', names?, center? }
+    gauge: Object,           // gauge: { solid?, startangle?, endangle?, thickness?, ticks?: 'all' | 'ends' | 'none' }
+    colorstops: Array,       // gauge: [{ value, color }] the colour of the value by threshold, interpolated between two stops
+    coloraxis: Object,       // heatmap: the colour scale { min?, max?, mincolor?, maxcolor? }
     drilldown: Object,       // { [category|slice]: { series, categories?, type?, title? } }
     onpointclick: Function,  // (point, { seriesIndex, pointIndex }) on bar/slice click
     onlegendclick: Function, // (key, visible) when a legend entry is toggled
@@ -420,6 +494,15 @@ export const Charts = component('charts', {
         columns: props.columns.value as number,
         iconcount: props.iconcount.value as number,
         total: props.total.value as number,
+        labelfont: props.labelfont.value as ChartFont,
+        headerrow: props.headerrow.value as ChartHeaderRow,
+        stacktotals: props.stacktotals.value,
+        totalformat: props.totalformat.value as (n: number) => unknown,
+        stackreverse: props.stackreverse.value,
+        slicelabels: props.slicelabels.value as ChartSliceLabels,
+        gauge: props.gauge.value as ChartGauge,
+        colorstops: props.colorstops.value as ChartColorStop[],
+        coloraxis: props.coloraxis.value as ChartColorAxis,
     }; }
 
     /** Drill into the sub-chart registered for `key`, if any; returns whether it drilled. */
@@ -471,13 +554,68 @@ export const Charts = component('charts', {
         const t = (e as MouseEvent & { touches?: Array<{ clientX: number; clientY: number }> }).touches;
         const cx = t && t[0] ? t[0].clientX : e.clientX;
         const cy = t && t[0] ? t[0].clientY : e.clientY;
+        // tooltipcontainer 'body': the tip is placed in the window's own
+        // coordinates, in a layer that no container of the chart can clip
+        if (bodyTips()) {
+            ensureTipLayer(root);
+            const half = 70;
+            tip.value = { title, rows, x: Math.max(half, Math.min(cx, window.innerWidth - half)), y: cy, below: cy < 56 };
+            queueMicrotask(fitTipToWindow);
+            return;
+        }
         const r = root.getBoundingClientRect();
-        const x = cx - r.left;
-        const y = cy - r.top;
+        // a scaled chart (transform: scale on an ancestor): the pointer is in
+        // painted pixels, the tip is placed in the chart's own layout pixels
+        const ow = (root as HTMLElement).offsetWidth;
+        const k = ow > 0 && r.width > 0 ? r.width / ow : 1;
+        const x = (cx - r.left) / k;
+        const y = (cy - r.top) / k;
         // keep the (centered) pill off the left/right walls; flip below near the top
-        const clampedX = Math.max(64, Math.min(x, r.width - 64));
+        const clampedX = Math.max(64, Math.min(x, r.width / k - 64));
         tip.value = { title, rows, x: clampedX, y, below: y < 44 };
     };
+    /* the layer over the page (tooltipcontainer 'body'): one per chart, made on its first tooltip */
+    let tipLayer: HTMLElement | null = null;
+    let tipMount: { unmount: () => void } | null = null;
+    const bodyTips = (): boolean => props.tooltipcontainer.value === 'body' && typeof document !== 'undefined' && !!document.body;
+    const ensureTipLayer = (root: Element): void => {
+        if (tipLayer) return;
+        const layer = document.createElement('div');
+        layer.className = 'lm-chart-tiplayer';
+        // the tip keeps the chart's font and its tooltip colours
+        if (typeof getComputedStyle === 'function') {
+            const cs = getComputedStyle(root);
+            layer.style.fontFamily = cs.fontFamily;
+            layer.style.fontSize = cs.fontSize;
+            for (const v of ['--lm-chart-tip-bg', '--lm-chart-tip-text']) {
+                const val = cs.getPropertyValue(v);
+                if (val) layer.style.setProperty(v, val.trim());
+            }
+        }
+        document.body.appendChild(layer);
+        tipLayer = layer;
+        tipMount = mount(() => html`<div class="lm-chart-tiphost">${tooltip}</div>`, layer) as unknown as { unmount: () => void };
+    };
+    /** Once drawn, a tip that would leave the window is moved back inside it (and under the pointer near the top). */
+    const fitTipToWindow = (): void => {
+        const el = tipLayer && tipLayer.querySelector('.lm-chart-tooltip');
+        const tp = tip.value;
+        if (!el || !tp) return;
+        const r = el.getBoundingClientRect();
+        if (!(r.width > 0)) return;
+        let dx = 0;
+        if (r.left < 6) dx = 6 - r.left;
+        else if (r.right > window.innerWidth - 6) dx = window.innerWidth - 6 - r.right;
+        const below = tp.below || r.top < 6;
+        if (dx !== 0 || below !== tp.below) tip.value = { ...tp, x: tp.x + dx, below };
+    };
+    onUnmount(() => {
+        if (tipMount) tipMount.unmount();
+        if (tipLayer && tipLayer.parentNode) tipLayer.parentNode.removeChild(tipLayer);
+        tipLayer = null;
+        tipMount = null;
+    });
+
     const hideTip = (): void => {
         if (tip.value) tip.value = null;
         if (hoverCol.value != null) hoverCol.value = null;
@@ -526,23 +664,58 @@ export const Charts = component('charts', {
     let fitQueued = false;
     let chartEl: HTMLElement | null = null;
     let observer: ResizeObserver | null = null;
+    // the layouts already tried since the chart last changed size: a
+    // re-render can move the plot edges itself (a gutter widening for an
+    // angled label narrows the columns, which changes the labels again), and
+    // two layouts that each ask for the other would re-render for ever
+    let fitSeen: string[] = [];
     const settle = (): void => {
         // a re-render can move the plot edges itself (gutters, label rows):
         // re-measure until the answer holds (bounded, so it cannot oscillate)
         for (let i = 0; i < 3 && fitKey && chartEl; i++) {
             const cols = chartEl.querySelector('.lm-chart-cols');
             if (!cols) return;
+            // layout pixels (offsetWidth), not the painted box: inside a
+            // scaled container (transform: scale) the two differ, and the
+            // text the plot is fitted to is measured in layout pixels
             const r = cols.getBoundingClientRect();
-            plot.w = r.width;
-            plot.h = r.height;
-            if (fitKey(plot.w, plot.h) === fitAt) return;
+            const box = cols as HTMLElement;
+            plot.w = box.offsetWidth > 0 ? box.offsetWidth : r.width;
+            plot.h = box.offsetHeight > 0 ? box.offsetHeight : r.height;
+            const next = fitKey(plot.w, plot.h);
+            if (next === fitAt) return;
+            // a layout seen twice since the last resize is a cycle: keep this one
+            if (fitSeen.filter((k) => k === next).length >= 2) return;
+            fitSeen.push(next);
             plotRev.value++;
         }
     };
+    /* value labels that would be written over one another: the first stays,
+       the one that would fall on it is not shown (labeloverlap: true shows
+       them all). Read from the drawn chart, so it runs after every draw and
+       every resize. */
+    let rootEl: HTMLElement | null = null;
+    const declutter = (): void => {
+        if (!rootEl) return;
+        const els = Array.from(rootEl.querySelectorAll('.lm-chart-value, .lm-chart-point-label, .lm-chart-stacktotal')) as HTMLElement[];
+        for (const el of els) if (el.hasAttribute('data-crowded')) el.removeAttribute('data-crowded');
+        if (props.labeloverlap.value === true) return;
+        const kept: DOMRect[] = [];
+        for (const el of els) {
+            if (!el.textContent) continue;
+            const r = el.getBoundingClientRect();
+            if (!(r.width > 0 && r.height > 0)) continue;
+            // (a hair of contact is not an overlap)
+            if (kept.some((k) => r.left < k.right - 1 && r.right > k.left + 1 && r.top < k.bottom - 1 && r.bottom > k.top + 1)) el.setAttribute('data-crowded', 'true');
+            else kept.push(r);
+        }
+    };
+    onMount((node) => { rootEl = node as HTMLElement; declutter(); });
+    onUnmount(() => { rootEl = null; });
     onMount((node) => {
         if (typeof ResizeObserver === 'undefined') return;
         chartEl = node as HTMLElement;
-        observer = new ResizeObserver(settle);
+        observer = new ResizeObserver(() => { fitSeen = []; settle(); declutter(); });
         observer.observe(chartEl);
     });
     onUnmount(() => {
@@ -588,6 +761,13 @@ export const Charts = component('charts', {
             return points.map((p, i) => ({ name: p.name || '—', color: p.color, key: p.name || '#' + i, line: false, shape: '',
                 border: m.type === 'pie' && s0 ? p.bordercolor || s0.bordercolor : '', width: s0 ? s0.borderwidth : 1 }));
         }
+        // bars of one series whose legend lists the categories: one
+        // informative entry per bar, in its own colour
+        if (m.legendpoints && (m.type === 'bar' || m.type === 'stackedbar') && m.series.length === 1) {
+            const s0 = m.series[0];
+            return s0.points.map((p, i) => ({ name: p.name || (m.categories[i] != null ? m.categories[i] : '—'), key: '#point' + i,
+                color: p.owncolor || s0.color, line: false, shape: '', static: true, border: s0.bordercolor, width: s0.borderwidth })).filter((_, i) => !s0.points[i].gap);
+        }
         // waterfall: one informative entry per kind of bar (Excel's
         // Increase / Decrease / Total), all three whatever the data holds
         if (m.type === 'waterfall') {
@@ -612,7 +792,9 @@ export const Charts = component('charts', {
         const shapeOf = (s: NormSeries, i: number): string =>
             !lineSwatch(s) && m.type === 'scatter' ? s.marker || cycle[i % cycle.length]
                 : lineSwatch(s) && isStrokeMarker(s.marker) ? s.marker : '';
-        return m.series.map((s, i) => isStrokeMarker(shapeOf(s, i)) ? {
+        return m.series.filter((s) => s.inlegend).map((s) => {
+            const i = m.series.indexOf(s);
+            return isStrokeMarker(shapeOf(s, i)) ? {
             name: s.name, key: s.name, line: lineSwatch(s), shape: shapeOf(s, i),
             // a line swatch still draws its line in the line colour
             color: s.bordercolor || s.color,
@@ -627,7 +809,7 @@ export const Charts = component('charts', {
             width: s.borderwidth,
             // a line with bordercolor: its marker dot keeps the fill colour
             dot: lineSwatch(s) && s.bordercolor ? s.color : '',
-        });
+        }; });
     };
     const legend = (m: Model, entries: LegendEntry[]): View | false =>
         html`<div class="lm-chart-legend">${m.legendtitle ? html`<span class="lm-chart-legend-title">${m.legendtitle}</span>` : false}${entries.map(
@@ -656,7 +838,7 @@ export const Charts = component('charts', {
             || (['pie', 'radar', 'polararea', 'radialbar'].includes(m.type) ? 'right' : 'bottom');
         const noLegend = ['gauge', 'bullet', 'heatmap',
             'candlestick', 'ohlc', 'boxplot', 'arearange', 'columnrange', 'dumbbell',
-            'sankey', 'chord', 'arcdiagram', 'sunburst', 'icicle', 'wordcloud'].includes(m.type)
+            'sankey', 'chord', 'arcdiagram', 'network', 'sunburst', 'icicle', 'wordcloud'].includes(m.type)
             // pictogram rows carry their own labels; the WAFFLE variant needs
             // the category legend (its colours aren't labelled anywhere else)
             || (m.type === 'pictogram' && !m.waffle)
@@ -680,7 +862,7 @@ export const Charts = component('charts', {
     const ctx: RenderCtx = {
         fmt, showTip, hideTip, isHidden, fire,
         hover, hoverCol, kb, zoomRange, zsel, navDrag, heatHover, arcAspect, fontMetrics,
-        plotSize: () => (plotRev.value >= 0 && plot.w > 0 && plot.h > 0 ? { w: plot.w, h: plot.h } : null),
+        plotSize: () => (plotRev.value >= 0 && plot.w > 0 ? { w: plot.w, h: plot.h } : null),
         fit: (key) => {
             fitKey = key;
             fitAt = key(plot.w, plot.h);
@@ -729,8 +911,9 @@ export const Charts = component('charts', {
         }
         if (m.type === 'gauge' || m.type === 'bullet') return !!(m.series[0] && m.series[0].points[0]);
         // link diagrams need at least one complete positive link
-        if (m.type === 'sankey' || m.type === 'chord' || m.type === 'arcdiagram') {
+        if (m.type === 'sankey' || m.type === 'chord' || m.type === 'arcdiagram' || m.type === 'network') {
             const pts = m.series[0] ? m.series[0].points : [];
+            if (m.type === 'network') return pts.some((p) => !p.gap && (p.name !== '' || (p.from !== '' && p.to !== '')));
             return pts.some((p) => !p.gap && p.from !== '' && p.to !== '' && p.value > 0);
         }
         // any plotted point counts
@@ -761,7 +944,7 @@ export const Charts = component('charts', {
         const cols = m.categories.length
             ? m.categories
             : (m.series[0] ? m.series[0].points.map((p, i) => p.name || String(i + 1)) : []);
-        if (m.type === 'sankey' || m.type === 'chord' || m.type === 'arcdiagram') {
+        if (m.type === 'sankey' || m.type === 'chord' || m.type === 'arcdiagram' || m.type === 'network') {
             const pts = m.series[0] ? m.series[0].points : [];
             return html`<table class="lm-chart-a11y">
                 <caption>${m.title || describeChart(m)}</caption>
@@ -797,7 +980,7 @@ export const Charts = component('charts', {
             boxplot: ['Min', 'Q1', 'Median', 'Q3', 'Max'],
             arearange: ['Low', 'High'], columnrange: ['Low', 'High'], dumbbell: ['Low', 'High'],
         };
-        if (m.type === 'sankey' || m.type === 'chord' || m.type === 'arcdiagram') {
+        if (m.type === 'sankey' || m.type === 'chord' || m.type === 'arcdiagram' || m.type === 'network') {
             lines.push('From,To,Value');
             (m.series[0] ? m.series[0].points : []).filter((p) => !p.gap && p.from !== '' && p.to !== '')
                 .forEach((p) => lines.push([p.from, p.to, String(p.value)].map(esc).join(',')));
@@ -885,14 +1068,25 @@ export const Charts = component('charts', {
         // custom formatter: returns a string body (newlines preserved)
         const tf = props.tooltipformat.value as ((c: { title: string; rows: TipRow[] }) => unknown) | undefined;
         if (typeof tf === 'function') {
+            // a string is text; `{ html }` is markup the caller vouches for
+            // (it is written as given: never build it from user input unescaped)
+            const body = tf({ title: tp.title, rows: tp.rows });
+            const markup = body && typeof body === 'object' && typeof (body as { html?: unknown }).html === 'string' ? (body as { html: string }).html : null;
+            if (body == null || body === false || body === '') return false;
             return html`<div class="lm-chart-tooltip" data-below="${tp.below ? 'true' : false}"
-                data-custom="true" style="${css({ left: tp.x, top: tp.y })}">${String(tf({ title: tp.title, rows: tp.rows }))}</div>`;
+                data-custom="true" data-html="${markup != null ? 'true' : false}" style="${css({ left: tp.x, top: tp.y })}">${markup != null ? unsafe(markup) : String(body)}</div>`;
         }
-        const row = (r: TipRow): View => html`<div class="lm-chart-tip-row">
-            <span class="lm-chart-tip-swatch" style="${css({ background: r.color, boxShadow: outline(r.border) })}"></span>
-            ${r.name ? html`<span class="lm-chart-tip-name">${r.name}</span>` : false}
-            <span class="lm-chart-tip-value">${r.value}</span>
-        </div>`;
+        // the value as the tooltip prints it, and an optional note under the row
+        const tvf = props.tooltipvalueformat.value as ((n: number, r: TipRow) => unknown) | undefined;
+        const tn = props.tooltipnote.value as ((r: TipRow) => unknown) | undefined;
+        const row = (r: TipRow): View => {
+            const note = typeof tn === 'function' ? tn(r) : '';
+            return html`<div class="lm-chart-tip-row">
+                <span class="lm-chart-tip-swatch" style="${css({ background: r.color, boxShadow: outline(r.border) })}"></span>
+                ${r.name ? html`<span class="lm-chart-tip-name">${r.name}</span>` : false}
+                <span class="lm-chart-tip-value">${typeof tvf === 'function' && r.raw != null ? String(tvf(r.raw, r)) : r.value}</span>
+            </div>${note != null && note !== '' ? html`<div class="lm-chart-tip-note">${String(note)}</div>` : false}`;
+        };
         return html`<div class="lm-chart-tooltip" data-below="${tp.below ? 'true' : false}"
             style="${css({ left: tp.x, top: tp.y })}">
             ${tp.title ? html`<div class="lm-chart-tip-title">${tp.title}</div>` : false}
@@ -914,8 +1108,10 @@ export const Charts = component('charts', {
         data-animate="${() => (props.animate.value === false ? false : 'true')}"
         data-xcatgrid="${() => (grid.value.xcat ? 'true' : false)}"
         data-ycatgrid="${() => (grid.value.ycat ? 'true' : false)}"
+        data-labelarea="${() => (model.value.xlabelarea != null || model.value.ylabelarea != null ? 'true' : false)}"
         style="${() => css({ height: sparkHeight(), ...fontVars(model.value.fonts), ...grid.value.vars,
-            '--lm-chart-fill-opacity': model.value.fillopacity != null ? String(model.value.fillopacity) : undefined })}">${() => dataTable(model.value)}${toolbar}${breadcrumb}${() => {
+            '--lm-chart-fill-opacity': model.value.fillopacity != null ? String(model.value.fillopacity) : undefined,
+            '--lm-chart-legend-max': model.value.legendmax || undefined })}">${() => dataTable(model.value)}${toolbar}${breadcrumb}${() => {
         const m = model.value;
         return !props.sparkline.value && (m.title || m.subtitle)
             ? html`<div class="lm-chart-header" data-position="${m.titleposition || false}">
@@ -926,6 +1122,8 @@ export const Charts = component('charts', {
     }}${() => {
         const m = model.value;
         fitKey = null; // the renderer below registers its own, if any
+        // (once this draw is in the page: the labels that collide)
+        if (props.labeloverlap.value !== true) queueMicrotask(declutter);
         if (props.sparkline.value) return hasData(m) ? sparkline(m, ctx) : empty();
         const t = m.type;
         const flip = flipsCategories(m);
@@ -936,6 +1134,7 @@ export const Charts = component('charts', {
             : t === 'pie' ? pie(rm, rctx)
                 : t === 'scatter' || t === 'bubble' ? scatterChart(rm, rctx)
                     : t === 'sankey' ? sankeyChart(rm, rctx)
+                    : t === 'network' ? networkChart(rm, rctx)
                     : t === 'arcdiagram' ? arcChart(rm, rctx)
                     : t === 'chord' ? chordChart(rm, rctx)
                     : t === 'sunburst' ? sunburstChart(rm, rctx)
@@ -958,7 +1157,7 @@ export const Charts = component('charts', {
                                                                         : t === 'pictogram' ? (m.waffle ? waffleChart(rm, rctx) : pictogramChart(rm, rctx))
                                                                         : bars(rm, rctx);
         return layout(m, core);
-    }}${tooltip}</div>`;
+    }}${() => (bodyTips() ? false : tooltip())}</div>`;
 });
 
 export default Charts;

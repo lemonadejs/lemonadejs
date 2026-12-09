@@ -25,6 +25,11 @@ export interface ChartPoint {
     z?: number;
     /** Per-point colour override (mainly useful for pie slices). */
     color?: string;
+    /** The text of this point's value label, in place of the formatted value. */
+    label?: string;
+    /** Line points: this point's marker radius in px (its `color` fills the
+     *  marker and its `bordercolor` rings it: a hollow or a larger point). */
+    markersize?: number;
     /** Per-point outline colour (pie slices); the series `bordercolor` is the fallback. */
     bordercolor?: string;
     /** Link source node (sankey / chord). */
@@ -100,6 +105,15 @@ export interface ChartSeries {
     markers?: boolean;
     /** Value labels on this series; overrides the chart `labels` prop. */
     labels?: boolean;
+    /** `false` keeps this series out of the legend (a helper series: a base
+     *  under floating bars, a reference line). */
+    legend?: boolean;
+    /** `false` keeps this series out of the tooltip. */
+    tooltip?: boolean;
+    /** The colour of this series' value labels; unset = the chart's label
+     *  font. `'auto'` picks white or near-black against the bar for a label
+     *  that sits inside it (a stacked segment). */
+    labelcolor?: string;
     /** Connect the line across gaps (`null` points) instead of breaking it. */
     connectgaps?: boolean;
     /** A least-squares trendline through the series: a type, or the options. */
@@ -191,6 +205,79 @@ export interface ChartOptions {
     iconcount?: number;
     /** pictogram: the value that fills every glyph (default 100 → values read as percentages). */
     total?: number;
+    /** the font of the value labels (bars, lines, slices) */
+    labelfont?: ChartFont;
+    /** bars: a row of figures, one per category, above the columns (beside
+     *  the rows when horizontal) */
+    headerrow?: ChartHeaderRow;
+    /** stackedbar: the total of each stack written at its end */
+    stacktotals?: boolean;
+    /** the text of a stack total (unset = the value format) */
+    totalformat?: (n: number) => unknown;
+    /** stackedbar: the first series ends the stack (top / right) instead of starting it */
+    stackreverse?: boolean;
+    /** pie: what the slice labels show and where */
+    slicelabels?: ChartSliceLabels;
+    /** gauge: its shape */
+    gauge?: ChartGauge;
+    /** gauge: the colour of the value by threshold */
+    colorstops?: ChartColorStop[];
+    /** heatmap: the colour scale */
+    coloraxis?: ChartColorAxis;
+}
+
+/** A row of figures written above the bars, one per category (beside the
+ *  rows when the bars are horizontal): a second measure of each category. */
+export interface ChartHeaderRow {
+    /** what the figures are, written before the row */
+    title?: string;
+    /** one text per category, in the order of `categories` */
+    values?: Array<string | number | null>;
+    font?: ChartFont;
+}
+
+/** Pie slice labels. `value`: the slice's share of the ring ('percent') or
+ *  its own value, formatted ('value'). `position`: 'auto' = a chip inside
+ *  the big slices and the name outside on a connector; 'inside' = the text
+ *  inside, no chip, no connector; 'outside' = the text outside on a
+ *  connector. `names: false` leaves the slice names to the legend.
+ *  `center: false` hides the total in the middle of a donut. */
+export interface ChartSliceLabels {
+    value?: 'percent' | 'value';
+    position?: 'auto' | 'inside' | 'outside';
+    names?: boolean;
+    center?: boolean;
+}
+
+/** The shape of a gauge. `solid`: a filled arc from the minimum to the
+ *  value, no needle, no tick ring. `startangle` / `endangle` in degrees,
+ *  0 = up, clockwise (default -135 to 135). `thickness`: the arc's width as
+ *  a percentage of the radius. `ticks`: 'all' (default), 'ends' (the minimum
+ *  and the maximum under the two ends) or 'none'. */
+export interface ChartGauge {
+    solid?: boolean;
+    startangle?: number;
+    endangle?: number;
+    thickness?: number;
+    ticks?: 'all' | 'ends' | 'none';
+}
+
+/** One threshold of a gauge: the colour the value takes at `value`;
+ *  between two stops the colour is interpolated. */
+export interface ChartColorStop {
+    value: number;
+    color: string;
+}
+
+/** The colour scale of a heatmap: the two ends and their colours. */
+export interface ChartColorAxis {
+    min?: number;
+    max?: number;
+    mincolor?: string;
+    maxcolor?: string;
+    /** where its scale (the ruler: a colour bar with its marks) sits:
+     *  'bottom' (default), 'right' or 'none' */
+    position?: 'bottom' | 'right' | 'none';
 }
 
 /** One kind of waterfall bar: its fill, outline and legend name
@@ -229,6 +316,14 @@ export interface ChartLegend {
     font?: ChartFont;
     /** the legend title */
     titlefont?: ChartFont;
+    /** bars with one series: 'points' lists the categories (each bar with
+     *  its own colour) instead of the series */
+    items?: 'series' | 'points';
+    /** how far the legend may grow before it scrolls: its height above or
+     *  below the plot (default 64px), its width beside it (default: what
+     *  its names need). px when a number, any CSS length as a string;
+     *  'none' = every entry shown, whatever room that takes */
+    maxsize?: number | string;
 }
 
 /** One PHYSICAL axis (x = bottom, y = left, y2 = right): its title and the
@@ -248,6 +343,23 @@ export interface ChartAxis {
     reverse?: boolean;
     /** the gridlines this axis draws (x = vertical lines, y = horizontal) */
     grid?: ChartGrid;
+    /** value axis: the text of a tick (unset = the chart's value format) */
+    format?: (n: number) => unknown;
+    /** category axis under the columns: how the labels are laid out —
+     *  'auto' (flat when they fit, else wrapped or angled), 'horizontal'
+     *  (always flat), 'rotated' (45°), 'vertical' (90°), 'staggered' (flat,
+     *  alternating on two rows) or 'wrap' (flat, on as many lines as needed) */
+    labelmode?: 'auto' | 'horizontal' | 'rotated' | 'vertical' | 'staggered' | 'wrap';
+    /** category axis: cut a label that does not fit with an ellipsis */
+    truncate?: boolean;
+    /** category axis: show every n-th label (unset = as many as fit) */
+    labelstep?: number;
+    /** category axis: the size of the label region as a percentage of the
+     *  chart — of its height under the columns, of its width beside
+     *  horizontal bars (unset = what the labels need) */
+    labelarea?: number;
+    /** Value axis: its gutter is as wide as its ticks (the axis and the plot sit centred in the chart) instead of 44px at least. */
+    fit?: boolean;
 }
 
 /** The radar's radial axis: its scale (`min`/`max`, else 0 to a nice
@@ -295,7 +407,7 @@ export interface ChartGrid {
 /** The internal per-element font map behind the CSS variables
  *  --lm-chart-<key>-size|color|family|weight|style. The y2 and x2 keys (right/top)
  *  fall back to their y counterparts in the stylesheet. */
-export const FONT_KEYS = ['title', 'subtitle', 'legend', 'legendtitle', 'xtitle', 'ytitle', 'y2title', 'x2title', 'xlabels', 'ylabels', 'y2labels', 'x2labels', 'rlabels', 'rticks'] as const;
+export const FONT_KEYS = ['title', 'subtitle', 'legend', 'legendtitle', 'xtitle', 'ytitle', 'y2title', 'x2title', 'xlabels', 'ylabels', 'y2labels', 'x2labels', 'rlabels', 'rticks', 'values', 'headerrow'] as const;
 export type ChartFontKey = typeof FONT_KEYS[number];
 export type ChartFonts = Partial<Record<ChartFontKey, ChartFont>>;
 
@@ -317,6 +429,8 @@ export const fontsOf = (def: ChartOptions): ChartFonts => {
         [def.xaxis, 'xtitle', 'xlabels'], [def.yaxis, 'ytitle', 'ylabels'], [def.y2axis, 'y2title', 'y2labels'], [def.x2axis, 'x2title', 'x2labels']];
     for (const [ax, t, l] of axes) if (isObj(ax)) { put(t, ax.titlefont); put(l, ax.font); }
     if (isObj(def.raxis)) { put('rlabels', def.raxis.font); put('rticks', def.raxis.tickfont); }
+    put('values', def.labelfont);
+    if (isObj(def.headerrow)) put('headerrow', def.headerrow.font);
     return out;
 };
 
@@ -386,10 +500,11 @@ export const categoryCount = (m: Model): number =>
  *  to right. Missing points become gaps so the slots stay aligned. */
 export const reverseCategories = (m: Model): Model => {
     const n = categoryCount(m);
-    const gap: NormPoint = { name: '', value: 0, x: 0, z: 0, extra: [], color: '', bordercolor: '', owncolor: '', gap: true, from: '', to: '', parent: '' };
+    const gap: NormPoint = { name: '', value: 0, x: 0, z: 0, extra: [], color: '', bordercolor: '', owncolor: '', gap: true, from: '', to: '', parent: '', data: null, label: '', markersize: null };
     return {
         ...m,
         categories: m.categories.length ? Array.from({ length: n }, (_, i) => m.categories[n - 1 - i]) : [],
+        headerrow: m.headerrow ? { ...m.headerrow, values: Array.from({ length: n }, (_, i) => m.headerrow!.values[n - 1 - i] || '') } : null,
         series: m.series.map((s) => ({ ...s, points: Array.from({ length: n }, (_, i) => s.points[n - 1 - i] || gap) })),
     };
 };
@@ -492,8 +607,12 @@ export interface PlotLine {
     value: number;
     color?: string;
     width?: number;
-    dashed?: boolean;
+    /** `true` is dashed; a style picks the pattern */
+    dashed?: boolean | 'dashed' | 'dotted';
     label?: string;
+    /** where the label sits along the line: 'start' (default: the right end
+     *  of a horizontal line) or 'end' */
+    labelalign?: 'start' | 'end';
     axis?: 'left' | 'right' | 'x';
 }
 
@@ -541,12 +660,15 @@ export interface Annotation {
 export const PALETTES: Record<string, string[]> = {
     lemonade: ['#4b81de', '#6342a1', '#c0554a', '#bd7f40', '#578163',
         '#45889c', '#b05a7e', '#75808f', '#a3a442', '#8b6a52'],
-    classic: ['#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f',
-        '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac'],
-    category10: ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd',
-        '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf'],
-    material: ['#2196f3', '#4caf50', '#ff9800', '#f44336', '#9c27b0',
-        '#00bcd4', '#ffc107', '#795548', '#607d8b', '#e91e63'],
+    // the three below are this library's own tunings of well-known colour
+    // orders (each hue shifted a few degrees, a little less saturated): the
+    // same families in the same order, not the same values
+    classic: ['#4d6c9b', '#ee9923', '#dc594f', '#71afaf', '#51954e',
+        '#e9d240', '#a87596', '#fd9294', '#91745e', '#b2aba8'],
+    category10: ['#278bbb', '#f97623', '#3ea735', '#d43946', '#9577bd',
+        '#905b56', '#e287ce', '#878787', '#c4b82a', '#1fd5d7'],
+    material: ['#1b80e9', '#509c58', '#e79c08', '#eb492f', '#942b9c',
+        '#079dbe', '#eec409', '#695349', '#61717a', '#d91f52'],
     focus: ['#4b81de', '#a5afb6', '#d6dbde', '#e8eef1', '#f5fcff'],
 };
 
@@ -592,6 +714,13 @@ export interface NormPoint {
     owncolor: string;
     /** link endpoints (sankey/chord) and tree parent (sunburst/icicle) */
     from: string; to: string; parent: string;
+    /** the point's own label text ('' = the formatted value) */
+    label: string;
+    /** the point's own marker radius (null = the series') */
+    markersize: number | null;
+    /** the entry of `series[].data` this point was read from, as given
+     *  (tooltip callbacks get it back: `row.data`) */
+    data: unknown;
 }
 export interface NormSeries {
     name: string;
@@ -615,6 +744,11 @@ export interface NormSeries {
     markers: boolean | null;
     /** null = the chart `labels` prop decides */
     labels: boolean | null;
+    /** '' = the chart's label font */
+    labelcolor: string;
+    /** listed in the legend / in the tooltip */
+    inlegend: boolean;
+    intip: boolean;
     connectgaps: boolean;
     /** null = the chart's fillopacity / the stylesheet default */
     fillopacity: number | null;
@@ -632,7 +766,7 @@ export interface Model {
         | 'radar' | 'gauge' | 'funnel' | 'pyramid' | 'waterfall' | 'bullet'
         | 'heatmap' | 'candlestick' | 'ohlc' | 'boxplot' | 'arearange' | 'columnrange' | 'dumbbell'
         | 'lollipop' | 'histogram' | 'radialbar' | 'polararea' | 'treemap' | 'pie'
-        | 'sankey' | 'chord' | 'arcdiagram' | 'sunburst' | 'icicle' | 'packedbubble' | 'pareto' | 'wordcloud' | 'pictogram';
+        | 'sankey' | 'chord' | 'arcdiagram' | 'network' | 'sunburst' | 'icicle' | 'packedbubble' | 'pareto' | 'wordcloud' | 'pictogram';
     title: string;
     /** '' = above the plot */
     titleposition: '' | 'bottom';
@@ -702,7 +836,39 @@ export interface Model {
     fillopacity: number | null;
     /** waffle mode: one palette-partitioned grid per series (type="waffle") */
     waffle: boolean;
+    /** bars with one series: the legend lists the categories */
+    legendpoints: boolean;
+    /** '' = the stylesheet default */
+    legendmax: string;
+    /** bars: the row of figures above the columns (null = none) */
+    headerrow: { title: string; values: string[] } | null;
+    stacktotals: boolean;
+    totalformat: ((n: number) => unknown) | null;
+    stackreverse: boolean;
+    /** the layout of the category labels under the columns */
+    xlabelmode: 'auto' | 'horizontal' | 'rotated' | 'vertical' | 'staggered' | 'wrap';
+    xtruncate: boolean;
+    /** null = as many labels as fit */
+    xlabelstep: number | null;
+    /** the label region as a percentage of the chart (null = automatic):
+     *  x under the columns, y beside horizontal bars */
+    yfit: boolean;
+    xlabelarea: number | null;
+    ylabelarea: number | null;
+    /** the tick text of a value axis (null = the chart's value format) */
+    xtickformat: ((n: number) => unknown) | null;
+    ytickformat: ((n: number) => unknown) | null;
+    slicelabels: { value: 'percent' | 'value'; position: 'auto' | 'inside' | 'outside'; names: boolean; center: boolean };
+    gauge: { solid: boolean; start: number; span: number; thickness: number | null; ticks: 'all' | 'ends' | 'none' };
+    colorstops: ChartColorStop[];
+    coloraxis: { min: number | null; max: number | null; mincolor: string; maxcolor: string; position: 'bottom' | 'right' | 'none' };
 }
+
+/** An axis' `labelarea` as a percentage (5–80), or null (0 hides the labels: see xlabels / ylabels). */
+const axisArea = (ax: unknown): number | null => {
+    const v = isObj(ax) ? Number(ax.labelarea) : NaN;
+    return v > 0 ? Math.max(5, Math.min(80, v)) : null;
+};
 
 /** Collapse the loose props into a strict internal model. */
 export const normalize = (def: ChartOptions): Model => {
@@ -719,7 +885,7 @@ export const normalize = (def: ChartOptions): Model => {
         'radar', 'gauge', 'funnel', 'pyramid', 'waterfall', 'bullet',
         'heatmap', 'candlestick', 'ohlc', 'boxplot', 'arearange', 'columnrange', 'dumbbell',
         'lollipop', 'histogram', 'radialbar', 'polararea', 'treemap', 'pie',
-        'sankey', 'chord', 'arcdiagram', 'sunburst', 'icicle', 'packedbubble', 'pareto', 'wordcloud', 'pictogram'];
+        'sankey', 'chord', 'arcdiagram', 'network', 'sunburst', 'icicle', 'packedbubble', 'pareto', 'wordcloud', 'pictogram'];
     const chartType = (known.includes(rawType as string) ? rawType : 'bar') as Model['type'];
 
     // Histogram: the first series carries raw SAMPLES; bin them here so the
@@ -819,6 +985,9 @@ export const normalize = (def: ChartOptions): Model => {
             markersize: s.markersize != null && Number.isFinite(Number(s.markersize)) ? Math.max(0, Number(s.markersize)) : null,
             markers: typeof s.markers === 'boolean' ? s.markers : null,
             labels: typeof s.labels === 'boolean' ? s.labels : null,
+            labelcolor: s.labelcolor ? String(s.labelcolor) : '',
+            inlegend: s.legend !== false,
+            intip: s.tooltip !== false,
             connectgaps: s.connectgaps === true,
             fillopacity: s.fillopacity != null && Number.isFinite(Number(s.fillopacity)) ? Math.max(0, Math.min(1, Number(s.fillopacity))) : null,
             positive: normKind(s.positive, typeof s.color === 'string' ? s.color : '', 'Increase'),
@@ -830,8 +999,11 @@ export const normalize = (def: ChartOptions): Model => {
             // '' = not specified (scatter cycles shapes per series, HC-style)
             marker: ['circle', 'square', 'triangle', 'diamond', ...STROKE_MARKERS].includes(s.marker as string) ? (s.marker as string) : '',
             points: data.map((p, pi) => p == null
-                ? { name: categories[pi] != null ? categories[pi] : '', value: 0, x: pi, z: 0, extra: [], color: palette[pi % palette.length], bordercolor: '', owncolor: '', gap: true, from: '', to: '', parent: '' }
+                ? { name: categories[pi] != null ? categories[pi] : '', value: 0, x: pi, z: 0, extra: [], color: palette[pi % palette.length], bordercolor: '', owncolor: '', gap: true, from: '', to: '', parent: '', data: null, label: '', markersize: null }
                 : {
+                    data: p,
+                    label: typeof p === 'object' && !Array.isArray(p) && p && p.label != null ? String(p.label) : '',
+                    markersize: typeof p === 'object' && !Array.isArray(p) && p && Number(p.markersize) >= 0 && p.markersize != null ? Number(p.markersize) : null,
                     name: pointName(p, pi, categories),
                     value: pointValue(p),
                     x: pointX(p, pi),
@@ -911,8 +1083,9 @@ export const normalize = (def: ChartOptions): Model => {
         iconcount: Number(def.iconcount) > 0 ? Math.round(Number(def.iconcount)) : (isWaffle ? 100 : 0),
         total: Number(def.total) > 0 ? Number(def.total) : 100,
         fonts: fontsOf(def),
-        xlabels: !(isObj(def.xaxis) && def.xaxis.labels === false),
-        ylabels: !(isObj(def.yaxis) && def.yaxis.labels === false),
+        // (labelarea 0 = no room for the labels: they are not drawn)
+        xlabels: !(isObj(def.xaxis) && (def.xaxis.labels === false || def.xaxis.labelarea === 0)),
+        ylabels: !(isObj(def.yaxis) && (def.yaxis.labels === false || def.yaxis.labelarea === 0)),
         y2labels: !(isObj(def.y2axis) && def.y2axis.labels === false),
         x2labels: !(isObj(def.x2axis) && def.x2axis.labels === false),
         x2reverse: isObj(def.x2axis) && def.x2axis.reverse === true,
@@ -932,6 +1105,59 @@ export const normalize = (def: ChartOptions): Model => {
         y2reverse: isObj(def.y2axis) && def.y2axis.reverse != null ? def.y2axis.reverse === true
             : isObj(def.yaxis) && def.yaxis.reverse != null ? def.yaxis.reverse === true : def.yreverse === true,
         waffle: isWaffle,
+        legendpoints: !!lg && lg.items === 'points',
+        legendmax: lg && lg.maxsize != null && lg.maxsize !== ''
+            ? (Number.isFinite(Number(lg.maxsize)) ? (Number(lg.maxsize) > 0 ? Number(lg.maxsize) + 'px' : '') : cssValue(lg.maxsize))
+            : '',
+        headerrow: isObj(def.headerrow) && Array.isArray(def.headerrow.values)
+            ? { title: def.headerrow.title != null ? String(def.headerrow.title) : '', values: def.headerrow.values.map((v) => (v == null ? '' : String(v))) }
+            : null,
+        stacktotals: def.stacktotals === true,
+        totalformat: typeof def.totalformat === 'function' ? def.totalformat : null,
+        stackreverse: def.stackreverse === true,
+        xlabelmode: ((): Model['xlabelmode'] => {
+            const v = isObj(def.xaxis) ? def.xaxis.labelmode : undefined;
+            return v === 'horizontal' || v === 'rotated' || v === 'vertical' || v === 'staggered' || v === 'wrap' ? v : 'auto';
+        })(),
+        xtruncate: isObj(def.xaxis) && def.xaxis.truncate === true,
+        xlabelstep: isObj(def.xaxis) && Number(def.xaxis.labelstep) >= 1 ? Math.round(Number(def.xaxis.labelstep)) : null,
+        yfit: isObj(def.yaxis) && def.yaxis.fit === true,
+        xlabelarea: axisArea(def.xaxis),
+        ylabelarea: axisArea(def.yaxis),
+        xtickformat: isObj(def.xaxis) && typeof def.xaxis.format === 'function' ? def.xaxis.format as (n: number) => unknown : null,
+        ytickformat: isObj(def.yaxis) && typeof def.yaxis.format === 'function' ? def.yaxis.format as (n: number) => unknown : null,
+        slicelabels: ((): Model['slicelabels'] => {
+            const o = isObj(def.slicelabels) ? def.slicelabels as ChartSliceLabels : {};
+            return {
+                value: o.value === 'value' ? 'value' : 'percent',
+                position: o.position === 'inside' || o.position === 'outside' ? o.position : 'auto',
+                names: o.names !== false,
+                center: o.center !== false,
+            };
+        })(),
+        gauge: ((): Model['gauge'] => {
+            const o = isObj(def.gauge) ? def.gauge as ChartGauge : {};
+            const fin = (v: unknown, d: number): number => (v != null && Number.isFinite(Number(v)) ? Number(v) : d);
+            const start = fin(o.startangle, -135);
+            const end = fin(o.endangle, 135);
+            return {
+                solid: o.solid === true,
+                start,
+                span: Math.max(1, Math.min(360, end - start)),
+                thickness: o.thickness != null && Number(o.thickness) > 0 ? Math.min(90, Number(o.thickness)) : null,
+                ticks: o.ticks === 'ends' || o.ticks === 'none' ? o.ticks : 'all',
+            };
+        })(),
+        colorstops: (Array.isArray(def.colorstops) ? def.colorstops : [])
+            .filter((c) => isObj(c) && Number.isFinite(Number(c.value)) && typeof c.color === 'string' && c.color !== '')
+            .map((c) => ({ value: Number(c.value), color: String(c.color) }))
+            .sort((a, b) => a.value - b.value),
+        coloraxis: ((): Model['coloraxis'] => {
+            const o = isObj(def.coloraxis) ? def.coloraxis as ChartColorAxis : {};
+            const num = (v: unknown): number | null => (v != null && Number.isFinite(Number(v)) ? Number(v) : null);
+            return { min: num(o.min), max: num(o.max), mincolor: o.mincolor ? String(o.mincolor) : '', maxcolor: o.maxcolor ? String(o.maxcolor) : '',
+                position: o.position === 'right' || o.position === 'none' ? o.position : 'bottom' };
+        })(),
     };
 };
 /* ------------------------------------------------------------------ *
@@ -943,6 +1169,10 @@ export interface TipRow {
     name: string; value: string; color: string;
     /** swatch outline (bar series with `bordercolor`) */
     border?: string;
+    /** the number behind `value` (the `tooltipvalueformat` prop formats it) */
+    raw?: number;
+    /** the entry of `series[].data` behind this row, as given */
+    data?: unknown;
 }
 
 /** Inset outline for a bar / swatch: drawn inside the box, so geometry is unchanged. */
